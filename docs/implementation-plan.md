@@ -1,10 +1,23 @@
 # Subagent Control Centre — Implementation Plan
 
 Date: 2026-06-14
-Status: Draft ready for build
+Status: Subagent-chain ready
 
 ## Goal
 Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitoring and launch.
+
+## Live Milestone Tracker
+
+| Milestone | Status | Done Date | Commit |
+|---|---|---|---|
+| M0 — Domain docs + ADR baseline | [x] | 2026-06-14 | fdcddd8 |
+| M1 — Extension skeleton + slot state engine | [ ] |  |  |
+| M2 — Dashboard widget (below editor) | [ ] |  |  |
+| M3 — Launch flow (Phase 1 interaction) | [ ] |  |  |
+| M4 — Team presets + assignment UX | [ ] |  |  |
+| M5 — Integration + hardening | [ ] |  |  |
+
+> Rule: when milestone done, tick checkbox + fill date + commit in table above.
 
 ## Scope Anchors (from CONTEXT/ADRs)
 - Slot model: stable IDs `slot-1..n`
@@ -19,7 +32,36 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
   - `.pi/presets/subagent-teams.json`
   - `~/.pi/agent/presets/subagent-teams.json`
 
-## Milestone M1 — Extension Skeleton + Slot State Engine
+## Subagent Chain Deployment Plan (Use Now)
+
+Yes — plan can execute now with subagent chain.
+
+### Standard Chain Per Milestone
+1. **Scout**: read `CONTEXT.md`, relevant ADRs, current code.
+2. **Planner**: produce milestone-specific task breakdown and risk list.
+3. **Worker**: implement milestone scope only.
+4. **Reviewer**: run checks, inspect diffs, list issues.
+5. **Worker (repair pass)**: fix reviewer findings.
+6. **Closer**: update this file milestone checkbox/table row.
+
+### Execution Guardrails
+- Single-writer rule for implementation steps.
+- Reviewer must run validation commands before close.
+- Closer must update live tracker row before commit.
+
+### Chain Prompt Template (copy/adapt)
+```
+Implement milestone <Mx> from docs/implementation-plan.md.
+Read CONTEXT.md and docs/adr/*.md first.
+Scope strictly to <Mx> deliverables + exit criteria.
+After validation passes, update docs/implementation-plan.md:
+- tick <Mx>
+- fill Done Date and Commit in Live Milestone Tracker.
+```
+
+---
+
+## [ ] Milestone M1 — Extension Skeleton + Slot State Engine
 
 ### Deliverables
 - Extension entry in `.pi/extensions/subagent-control-centre.ts` (or user global extension path for initial dev)
@@ -28,11 +70,11 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 - Stable slot IDs (`slot-1..slot-6`) and render-position mapping
 
 ### Tasks
-1. Create extension factory and register startup hooks.
-2. Build slot state types/interfaces.
-3. Build reducer/update functions for slot lifecycle transitions.
-4. Add per-slot run retention (active + last snapshot).
-5. Wire footer/status diagnostics for quick debugging.
+- [ ] Create extension factory and register startup hooks.
+- [ ] Build slot state types/interfaces.
+- [ ] Build reducer/update functions for slot lifecycle transitions.
+- [ ] Add per-slot run retention (active + last snapshot).
+- [ ] Wire footer/status diagnostics for quick debugging.
 
 ### Exit Criteria
 - Extension loads without errors.
@@ -40,7 +82,7 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 
 ---
 
-## Milestone M2 — Dashboard Widget (Below Editor)
+## [ ] Milestone M2 — Dashboard Widget (Below Editor)
 
 ### Deliverables
 - `ctx.ui.setWidget("subagent-grid", ..., { placement: "belowEditor" })`
@@ -65,13 +107,19 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 - Suppress `[thinking]`
 - On run start emit synthetic: `+0s [state] running`
 
+### Tasks
+- [ ] Build grid renderer and width-safe truncation.
+- [ ] Add tile header badge/counters.
+- [ ] Add single-line event formatter.
+- [ ] Add active/inactive border color logic.
+
 ### Exit Criteria
 - Widget stable during frequent updates.
 - No line exceeds render width.
 
 ---
 
-## Milestone M3 — Launch Flow (Phase 1 Interaction)
+## [ ] Milestone M3 — Launch Flow (Phase 1 Interaction)
 
 ### Deliverables
 - Launch action per assigned slot
@@ -88,13 +136,19 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 - `Override` => interrupt current run, enter `interrupting`
 - If stop not confirmed before timeout => `interrupt_timeout`, no auto-start
 
+### Tasks
+- [ ] Implement launch action and prompt capture.
+- [ ] Dispatch subagent with forked context.
+- [ ] Add override conflict warning + confirm.
+- [ ] Add busy-slot override/wait flow and timeout handling.
+
 ### Exit Criteria
 - Can launch assigned idle slot.
 - Busy slot prompts and transitions behave per policy.
 
 ---
 
-## Milestone M4 — Team Presets + Assignment UX
+## [ ] Milestone M4 — Team Presets + Assignment UX
 
 ### Deliverables
 - Load/merge presets from project + user files
@@ -113,13 +167,20 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 ### Apply Policy
 - Preset apply clears unmatched slots (full replacement)
 
+### Tasks
+- [ ] Implement preset file loaders (project + user).
+- [ ] Implement collision-safe picker labels.
+- [ ] Implement names-only preview + expand hook.
+- [ ] Implement unresolved/substitute flow.
+- [ ] Implement unmatched clear behavior.
+
 ### Exit Criteria
 - Apply preset deterministically.
 - Missing agents recoverable via substitute picker.
 
 ---
 
-## Milestone M5 — Integration + Hardening
+## [ ] Milestone M5 — Integration + Hardening
 
 ### Deliverables
 - Structured logging hooks for slot/run events
@@ -136,6 +197,13 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 7. Preset missing agent => unresolved + substitute.
 8. Tool counter correctness (`completed/started`, blocked).
 9. Line formatting and width truncation.
+
+### Tasks
+- [ ] Add event logging hooks.
+- [ ] Add unit tests for state/policy reducers.
+- [ ] Add widget smoke tests.
+- [ ] Run performance churn test and optimize hot paths.
+- [ ] Final doc sync (`CONTEXT.md`, ADR refs, this plan tracker).
 
 ### Exit Criteria
 - Core policies pass tests.
@@ -166,3 +234,4 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 - Decision history: `docs/adr/0001..0020`
 - Keep state enum and docs synchronized.
 - Keep keyboard-first assumptions; no mouse dependency.
+- Always update Live Milestone Tracker when milestone closes.
