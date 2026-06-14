@@ -420,13 +420,6 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     },
   });
 
-  pi.registerCommand("scc-prset-apply", {
-    description: "Alias for /scc-preset-apply",
-    handler: async (args, ctx) => {
-      await applyPresetHandler(args, ctx);
-    },
-  });
-
   pi.registerCommand("scc-launch", {
     description: "Launch Assignment on Slot: /scc-launch <slot-id> [launch prompt]",
     handler: async (args, ctx) => {

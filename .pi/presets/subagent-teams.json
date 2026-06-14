@@ -1,0 +1,32 @@
+{
+  "template-phase1-balanced": {
+    "description": "Balanced 6-Slot template for monitor + launch workflow.",
+    "slots": {
+      "slot-1": "team.planner-strict",
+      "slot-2": "team.reviewer-lite",
+      "slot-3": "team.worker-safe",
+      "slot-4": "team.researcher",
+      "slot-5": "team.context-builder",
+      "slot-6": "team.oracle"
+    }
+  },
+  "template-phase1-execution": {
+    "description": "Execution-heavy template with two worker Assignments.",
+    "slots": {
+      "slot-1": "team.planner-strict",
+      "slot-2": "team.reviewer-lite",
+      "slot-3": "team.worker-safe",
+      "slot-4": "team.worker-safe-2",
+      "slot-5": "team.validator",
+      "slot-6": "team.oracle"
+    }
+  },
+  "template-smoke-3slot": {
+    "description": "Small smoke template. Unmatched Slots clear on apply.",
+    "slots": {
+      "slot-1": "team.planner-strict",
+      "slot-2": "team.worker-safe",
+      "slot-3": "team.reviewer-lite"
+    }
+  }
+}
