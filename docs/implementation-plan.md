@@ -11,9 +11,9 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 | Milestone | Status | Done Date | Commit |
 |---|---|---|---|
 | M0 — Domain docs + ADR baseline | [x] | 2026-06-14 | fdcddd8 |
-| M1 — Extension skeleton + slot state engine | [ ] |  |  |
-| M2 — Dashboard widget (below editor) | [ ] |  |  |
-| M3 — Launch flow (Phase 1 interaction) | [ ] |  |  |
+| M1 — Extension skeleton + slot state engine | [x] | 2026-06-14 | pending |
+| M2 — Dashboard widget (below editor) | [x] | 2026-06-14 | pending |
+| M3 — Launch flow (Phase 1 interaction) | [x] | 2026-06-14 | pending |
 | M4 — Team presets + assignment UX | [ ] |  |  |
 | M5 — Integration + hardening | [ ] |  |  |
 
@@ -70,19 +70,19 @@ After validation passes, update docs/implementation-plan.md:
 - Stable slot IDs (`slot-1..slot-6`) and render-position mapping
 
 ### Tasks
-- [ ] Create extension factory and register startup hooks.
-- [ ] Build slot state types/interfaces.
-- [ ] Build reducer/update functions for slot lifecycle transitions.
-- [ ] Add per-slot run retention (active + last snapshot).
-- [ ] Wire footer/status diagnostics for quick debugging.
+- [x] Create extension factory and register startup hooks.
+- [x] Build slot state types/interfaces.
+- [x] Build reducer/update functions for slot lifecycle transitions.
+- [x] Add per-slot run retention (active + last snapshot).
+- [x] Wire footer/status diagnostics for quick debugging.
 
 ### Exit Criteria
-- Extension loads without errors.
-- Slot state transitions testable via mocked events.
+- [x] Extension loads without errors.
+- [x] Slot state transitions testable via mocked events (`/scc-event ...`).
 
 ---
 
-## [ ] Milestone M2 — Dashboard Widget (Below Editor)
+## [x] Milestone M2 — Dashboard Widget (Below Editor)
 
 ### Deliverables
 - `ctx.ui.setWidget("subagent-grid", ..., { placement: "belowEditor" })`
@@ -108,18 +108,18 @@ After validation passes, update docs/implementation-plan.md:
 - On run start emit synthetic: `+0s [state] running`
 
 ### Tasks
-- [ ] Build grid renderer and width-safe truncation.
-- [ ] Add tile header badge/counters.
-- [ ] Add single-line event formatter.
-- [ ] Add active/inactive border color logic.
+- [x] Build grid renderer and width-safe truncation.
+- [x] Add tile header badge/counters.
+- [x] Add single-line event formatter.
+- [x] Add active/inactive border color logic.
 
 ### Exit Criteria
-- Widget stable during frequent updates.
-- No line exceeds render width.
+- [x] Widget stable during frequent updates.
+- [x] No line exceeds render width.
 
 ---
 
-## [ ] Milestone M3 — Launch Flow (Phase 1 Interaction)
+## [x] Milestone M3 — Launch Flow (Phase 1 Interaction)
 
 ### Deliverables
 - Launch action per assigned slot
@@ -137,14 +137,14 @@ After validation passes, update docs/implementation-plan.md:
 - If stop not confirmed before timeout => `interrupt_timeout`, no auto-start
 
 ### Tasks
-- [ ] Implement launch action and prompt capture.
-- [ ] Dispatch subagent with forked context.
-- [ ] Add override conflict warning + confirm.
-- [ ] Add busy-slot override/wait flow and timeout handling.
+- [x] Implement launch action and prompt capture (`/scc-launch`).
+- [x] Dispatch subagent with forked context via subprocess `--fork <session>` launch.
+- [x] Add override conflict warning + confirm.
+- [x] Add busy-slot override/wait flow and timeout handling.
 
 ### Exit Criteria
-- Can launch assigned idle slot.
-- Busy slot prompts and transitions behave per policy.
+- [x] Can launch assigned idle slot.
+- [x] Busy slot prompts and transitions behave per policy.
 
 ---
 
@@ -218,6 +218,7 @@ After validation passes, update docs/implementation-plan.md:
   - `state.ts` (types, reducer)
   - `events.ts` (mapping runtime events -> slot updates)
   - `widget.ts` (grid rendering)
+  - `agents.ts` (Assignment discovery + resolution)
   - `launch.ts` (launch + busy + prompt conflict flow)
   - `presets.ts` (load/save/merge/apply)
   - `assignments.ts` (manual assignment picker)
