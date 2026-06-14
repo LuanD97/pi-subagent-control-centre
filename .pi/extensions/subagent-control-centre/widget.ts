@@ -105,7 +105,7 @@ function makeTile(slot: SlotRecord, tileWidth: number, theme: ThemeLike): string
 }
 
 function renderNarrowList(registry: SlotRegistry, width: number, theme: ThemeLike): string[] {
-  const lines = [theme.fg("warning", "subagent-grid: narrow viewport fallback")];
+  const lines = [truncateToWidth(theme.fg("warning", "subagent-grid: narrow viewport fallback"), width, "…")];
   for (const slotId of SLOT_IDS) {
     const slot = registry.slots[slotId];
     const text = `${slot.slotId} ${statusBadge(slot.state)} ${slotAssignment(slot)} ${slotToolsSummary(slot)} ${slotEventLine(slot)}`;

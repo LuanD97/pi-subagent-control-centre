@@ -89,3 +89,79 @@ test("thinking stream suppressed from tile event line", () => {
   const after = registry.slots["slot-2"].activeRun?.lastEventLine;
   assert.equal(after, before);
 });
+
+test("no-op run_event_line returns same registry reference", () => {
+  let registry = createDefaultSlotRegistry(1000);
+
+  registry = reduceSlotRegistry(registry, {
+    type: "assign_slot",
+    slotId: "slot-3",
+    assignment: "myteam.worker",
+    timestamp: 1100,
+  });
+
+  registry = reduceSlotRegistry(registry, {
+    type: "run_started",
+    slotId: "slot-3",
+    runId: "run-3",
+    timestamp: 1200,
+  });
+
+  registry = reduceSlotRegistry(registry, {
+    type: "run_event_line",
+    slotId: "slot-3",
+    runId: "run-3",
+    line: "+1s [assistant] hi",
+    timestamp: 1300,
+  });
+
+  const same = reduceSlotRegistry(registry, {
+    type: "run_event_line",
+    slotId: "slot-3",
+    runId: "run-3",
+    line: "+1s [assistant] hi",
+    timestamp: 1400,
+  });
+
+  assert.equal(same, registry);
+});
+
+test("no-op run_tools returns same registry reference", () => {
+  let registry = createDefaultSlotRegistry(1000);
+
+  registry = reduceSlotRegistry(registry, {
+    type: "assign_slot",
+    slotId: "slot-4",
+    assignment: "myteam.worker",
+    timestamp: 1100,
+  });
+
+  registry = reduceSlotRegistry(registry, {
+    type: "run_started",
+    slotId: "slot-4",
+    runId: "run-4",
+    timestamp: 1200,
+  });
+
+  registry = reduceSlotRegistry(registry, {
+    type: "run_tools",
+    slotId: "slot-4",
+    runId: "run-4",
+    toolsStarted: 2,
+    toolsCompleted: 1,
+    blockedToolCalls: 0,
+    timestamp: 1300,
+  });
+
+  const same = reduceSlotRegistry(registry, {
+    type: "run_tools",
+    slotId: "slot-4",
+    runId: "run-4",
+    toolsStarted: 2,
+    toolsCompleted: 1,
+    blockedToolCalls: 0,
+    timestamp: 1400,
+  });
+
+  assert.equal(same, registry);
+});

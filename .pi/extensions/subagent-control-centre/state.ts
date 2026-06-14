@@ -115,16 +115,21 @@ export function reduceSlotRegistry(state: SlotRegistry, action: SlotRegistryActi
 
   switch (action.type) {
     case "assign_slot": {
+      const nextState = current.activeRun ? current.state : "assigned_idle";
+      if (current.assignment === action.assignment && current.state === nextState) return state;
+
       nextSlot = {
         ...current,
         assignment: action.assignment,
-        state: current.activeRun ? current.state : "assigned_idle",
+        state: nextState,
         updatedAt: at,
       };
       break;
     }
 
     case "clear_slot": {
+      if (current.assignment == null && current.state === "empty" && current.activeRun == null) return state;
+
       nextSlot = {
         ...current,
         assignment: null,
@@ -136,9 +141,14 @@ export function reduceSlotRegistry(state: SlotRegistry, action: SlotRegistryActi
     }
 
     case "set_unresolved": {
+      const nextAssignment = action.assignment ?? current.assignment;
+      if (current.state === "unresolved" && current.assignment === nextAssignment && current.activeRun == null) {
+        return state;
+      }
+
       nextSlot = {
         ...current,
-        assignment: action.assignment ?? current.assignment,
+        assignment: nextAssignment,
         state: "unresolved",
         activeRun: null,
         updatedAt: at,
@@ -148,6 +158,8 @@ export function reduceSlotRegistry(state: SlotRegistry, action: SlotRegistryActi
 
     case "run_started": {
       const assignment = action.assignment ?? current.assignment;
+      if (current.activeRun?.runId === action.runId) return state;
+
       nextSlot = {
         ...current,
         assignment,
@@ -172,6 +184,8 @@ export function reduceSlotRegistry(state: SlotRegistry, action: SlotRegistryActi
       if (!current.activeRun || current.activeRun.runId !== action.runId) return state;
       const normalized = normalizeEventLine(action.line);
       if (normalized == null) return state;
+      if (current.activeRun.lastEventLine === normalized) return state;
+
       nextSlot = {
         ...current,
         activeRun: {
@@ -185,13 +199,26 @@ export function reduceSlotRegistry(state: SlotRegistry, action: SlotRegistryActi
 
     case "run_tools": {
       if (!current.activeRun || current.activeRun.runId !== action.runId) return state;
+
+      const toolsStarted = action.toolsStarted ?? current.activeRun.toolsStarted;
+      const toolsCompleted = action.toolsCompleted ?? current.activeRun.toolsCompleted;
+      const blockedToolCalls = action.blockedToolCalls ?? current.activeRun.blockedToolCalls;
+
+      if (
+        toolsStarted === current.activeRun.toolsStarted &&
+        toolsCompleted === current.activeRun.toolsCompleted &&
+        blockedToolCalls === current.activeRun.blockedToolCalls
+      ) {
+        return state;
+      }
+
       nextSlot = {
         ...current,
         activeRun: {
           ...current.activeRun,
-          toolsStarted: action.toolsStarted ?? current.activeRun.toolsStarted,
-          toolsCompleted: action.toolsCompleted ?? current.activeRun.toolsCompleted,
-          blockedToolCalls: action.blockedToolCalls ?? current.activeRun.blockedToolCalls,
+          toolsStarted,
+          toolsCompleted,
+          blockedToolCalls,
         },
         updatedAt: at,
       };
@@ -212,6 +239,8 @@ export function reduceSlotRegistry(state: SlotRegistry, action: SlotRegistryActi
         action.state === "interrupting" ||
         action.state === "interrupt_timeout"
       ) {
+        if (current.state === action.state && current.activeRun.error === action.error) return state;
+
         nextSlot = {
           ...current,
           state: action.state,
@@ -235,6 +264,8 @@ export function reduceSlotRegistry(state: SlotRegistry, action: SlotRegistryActi
       break;
     }
   }
+
+  if (nextSlot === current) return state;
 
   return {
     ...state,
