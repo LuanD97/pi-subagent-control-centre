@@ -81,7 +81,7 @@ test("SubagentGridWidget uses narrow fallback when width too small", () => {
   const width = 20;
   const lines = widget.render(width);
 
-  assert.ok(lines[0].startsWith("subagent-grid"));
+  assert.ok(lines.some((line) => line.startsWith("subagent-grid")));
   for (const line of lines) {
     assert.ok(line.length <= width, `line exceeds width: ${line.length} > ${width}`);
   }

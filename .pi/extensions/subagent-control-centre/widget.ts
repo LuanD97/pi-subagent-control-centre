@@ -12,6 +12,12 @@ type ThemeLike = {
   bold: (text: string) => string;
 };
 
+export interface BannerAnimationState {
+  active: boolean;
+  frame: number;
+  progress: number;
+}
+
 function statusBadge(state: SlotLifecycleState): string {
   switch (state) {
     case "running":
@@ -114,10 +120,76 @@ function renderNarrowList(registry: SlotRegistry, width: number, theme: ThemeLik
   return lines;
 }
 
+function textWidth(input: string): number {
+  let width = 0;
+  for (const char of input) {
+    if (/\p{Mark}/u.test(char)) continue;
+    if (/\p{Extended_Pictographic}/u.test(char)) {
+      width += 2;
+      continue;
+    }
+
+    width += 1;
+  }
+
+  return width;
+}
+
+function centerLine(line: string, width: number): string {
+  const clipped = truncateToWidth(line, width, "…");
+  const clippedWidth = textWidth(clipped);
+  if (clippedWidth >= width) return clipped;
+
+  const left = Math.floor((width - clippedWidth) / 2);
+  return `${" ".repeat(left)}${clipped}`;
+}
+
+function renderBanner(width: number, theme: ThemeLike, intro?: BannerAnimationState): string[] {
+  const title = "🤖 SUBAGENT CONTROL CENTRE";
+
+  if (intro?.active) {
+    const spinnerFrames = ["|", "/", "-", "\\"];
+    const cursorFrames = ["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"];
+    const spinner = spinnerFrames[intro.frame % spinnerFrames.length];
+    const cursor = cursorFrames[intro.frame % cursorFrames.length];
+    const clampedProgress = Math.max(0, Math.min(1, intro.progress));
+
+    const revealCount = Math.max(1, Math.floor(title.length * clampedProgress));
+    const revealed = title.slice(0, revealCount);
+
+    if (width < 28) {
+      const compact = centerLine(`${revealed}${cursor}`, width);
+      return [theme.bold(compact)];
+    }
+
+    const barWidth = 18;
+    const fill = Math.floor(barWidth * clampedProgress);
+    const bar = `${"#".repeat(fill)}${".".repeat(barWidth - fill)}`;
+
+    const top = centerLine(`/::[ boot ${spinner} ]::\\`, width);
+    const mid = centerLine(`|> ${revealed}${cursor} <|`, width);
+    const bot = centerLine(`\\::[ init ${bar} ]::/`, width);
+
+    return [theme.fg("muted", top), theme.bold(mid), theme.fg("muted", bot)];
+  }
+
+  if (width < 28) {
+    const base = centerLine(truncateToWidth(title, width, "…"), width);
+    return [theme.bold(base)];
+  }
+
+  const top = centerLine("/::[ $ fork | run | monitor | launch ]::\\", width);
+  const mid = centerLine(`|> ${title} <|`, width);
+  const bot = centerLine("\\::[ status: live | mode: phase-1 ]::/", width);
+
+  return [theme.fg("muted", top), theme.bold(mid), theme.fg("muted", bot)];
+}
+
 export class SubagentGridWidget implements Component {
   constructor(
     private readonly registry: SlotRegistry,
     private readonly theme: ThemeLike,
+    private readonly bannerAnimation?: BannerAnimationState,
   ) {}
 
   invalidate(): void {
@@ -125,12 +197,13 @@ export class SubagentGridWidget implements Component {
   }
 
   render(width: number): string[] {
+    const bannerLines = renderBanner(width, this.theme, this.bannerAnimation);
     const tileWidth = Math.floor((width - (GRID_COLS - 1) * TILE_GAP.length) / GRID_COLS);
     if (tileWidth < MIN_TILE_WIDTH) {
-      return renderNarrowList(this.registry, width, this.theme);
+      return [...bannerLines, "", ...renderNarrowList(this.registry, width, this.theme)];
     }
 
-    const lines: string[] = [];
+    const lines: string[] = [...bannerLines, ""];
 
     for (let row = 0; row < GRID_ROWS; row += 1) {
       const rowSlotIds = SLOT_IDS.slice(row * GRID_COLS, row * GRID_COLS + GRID_COLS);

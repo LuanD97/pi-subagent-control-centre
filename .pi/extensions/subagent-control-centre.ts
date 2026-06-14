@@ -12,7 +12,7 @@ import {
   type SlotRegistry,
   type SlotRegistryAction,
 } from "./subagent-control-centre/state";
-import { SubagentGridWidget } from "./subagent-control-centre/widget";
+import { SubagentGridWidget, type BannerAnimationState } from "./subagent-control-centre/widget";
 import {
   buildPresetApplyPlan,
   discoverTeamPresets,
@@ -26,8 +26,14 @@ import {
 const STATUS_KEY = "subagent-control-centre";
 const WIDGET_KEY = "subagent-grid";
 const PRESET_PREVIEW_WIDGET_KEY = "subagent-preset-preview";
+const INTRO_DURATION_MS = 1_800;
+const INTRO_FRAME_MS = 120;
 
-function renderDiagnostics(ctx: ExtensionContext, registry: SlotRegistry): void {
+function renderDiagnostics(
+  ctx: ExtensionContext,
+  registry: SlotRegistry,
+  bannerAnimation?: BannerAnimationState,
+): void {
   const counts = summarizeStates(registry);
   const status = [
     `slots:${DEFAULT_SLOT_COUNT}`,
@@ -38,7 +44,7 @@ function renderDiagnostics(ctx: ExtensionContext, registry: SlotRegistry): void 
   ].join(" ");
 
   ctx.ui.setStatus(STATUS_KEY, status);
-  ctx.ui.setWidget(WIDGET_KEY, (_tui, theme) => new SubagentGridWidget(registry, theme), {
+  ctx.ui.setWidget(WIDGET_KEY, (_tui, theme) => new SubagentGridWidget(registry, theme, bannerAnimation), {
     placement: "belowEditor",
   });
 }
@@ -132,11 +138,62 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   let registry = createDefaultSlotRegistry();
 
   let eventLogger: SlotEventLogger | null = null;
+  let introTimer: ReturnType<typeof setInterval> | null = null;
+  let introFrame = 0;
+  let bannerAnimation: BannerAnimationState = { active: false, frame: 0, progress: 1 };
+
+  const renderGrid = (ctx: ExtensionContext): void => {
+    renderDiagnostics(ctx, registry, bannerAnimation);
+  };
+
+  const stopIntroAnimation = (): void => {
+    if (introTimer) {
+      clearInterval(introTimer);
+      introTimer = null;
+    }
+
+    bannerAnimation = {
+      active: false,
+      frame: introFrame,
+      progress: 1,
+    };
+  };
+
+  const startIntroAnimation = (ctx: ExtensionContext): void => {
+    stopIntroAnimation();
+
+    const startedAt = Date.now();
+    introFrame = 0;
+    bannerAnimation = {
+      active: true,
+      frame: 0,
+      progress: 0,
+    };
+
+    renderGrid(ctx);
+
+    introTimer = setInterval(() => {
+      introFrame += 1;
+      const progress = Math.min(1, (Date.now() - startedAt) / INTRO_DURATION_MS);
+      bannerAnimation = {
+        active: progress < 1,
+        frame: introFrame,
+        progress,
+      };
+
+      renderGrid(ctx);
+
+      if (progress >= 1) {
+        stopIntroAnimation();
+        renderGrid(ctx);
+      }
+    }, INTRO_FRAME_MS);
+  };
 
   const applyAction = (ctx: ExtensionContext, action: SlotRegistryAction): void => {
     registry = reduceSlotRegistry(registry, action);
     eventLogger?.logAction(action);
-    renderDiagnostics(ctx, registry);
+    renderGrid(ctx);
   };
 
   const launchController = new LaunchController(
@@ -147,19 +204,20 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   pi.on("session_start", async (_event, ctx) => {
     eventLogger = new SlotEventLogger(ctx.cwd);
     eventLogger.logSystem("session_start", { cwd: ctx.cwd });
-    renderDiagnostics(ctx, registry);
+    startIntroAnimation(ctx);
     ctx.ui.notify("Subagent Control Centre M1+M2+M3+M4 loaded (state + grid + launch + presets).", "info");
   });
 
   pi.on("session_shutdown", async () => {
     eventLogger?.logSystem("session_shutdown");
+    stopIntroAnimation();
     launchController.dispose();
   });
 
   pi.registerCommand("scc-state", {
     description: "Show Subagent Control Centre state diagnostics",
     handler: async (_args, ctx) => {
-      renderDiagnostics(ctx, registry);
+      renderGrid(ctx);
       ctx.ui.notify("SCC diagnostics refreshed.", "info");
     },
   });
@@ -202,7 +260,7 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       launchController.dispose();
       registry = createDefaultSlotRegistry();
-      renderDiagnostics(ctx, registry);
+      renderGrid(ctx);
       ctx.ui.notify("SCC registry reset.", "info");
     },
   });
@@ -397,7 +455,7 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
       }
     }
 
-    renderDiagnostics(ctx, registry);
+    renderGrid(ctx);
 
     const summary = [
       `Preset applied: ${presetPickerLabel(preset)}`,
