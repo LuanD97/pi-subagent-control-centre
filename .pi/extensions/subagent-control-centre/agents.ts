@@ -103,3 +103,21 @@ export function resolveAssignment(assignment: string, agents: AgentDefinition[])
 
   return null;
 }
+
+export function sortAgentsForPicker(agents: AgentDefinition[]): AgentDefinition[] {
+  return [...agents].sort((left, right) => {
+    if (left.source !== right.source) {
+      if (left.source === "project") return -1;
+      if (right.source === "project") return 1;
+    }
+
+    const byShortName = left.shortName.localeCompare(right.shortName);
+    if (byShortName !== 0) return byShortName;
+
+    return left.runtimeName.localeCompare(right.runtimeName);
+  });
+}
+
+export function formatAgentPickerLabel(agent: AgentDefinition): string {
+  return `${agent.runtimeName} [${agent.source}]`;
+}

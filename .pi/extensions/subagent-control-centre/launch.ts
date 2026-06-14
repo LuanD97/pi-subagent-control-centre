@@ -3,7 +3,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { discoverAgents, resolveAssignment, type AgentDefinition } from "./agents";
+import {
+  discoverAgents,
+  formatAgentPickerLabel,
+  resolveAssignment,
+  sortAgentsForPicker,
+  type AgentDefinition,
+} from "./agents";
 import { SLOT_IDS, type SlotId, type SlotRegistry, type SlotRegistryAction } from "./state";
 
 const INTERRUPT_TIMEOUT_MS = 10_000;
@@ -25,6 +31,8 @@ interface ManagedRun {
   done: Promise<number | null>;
   resolveDone: (code: number | null) => void;
 }
+
+export type AssignmentUpdateResult = "assigned" | "cleared" | "unresolved" | "canceled" | "interrupt_timeout";
 
 type ApplyAction = (ctx: ExtensionContext, action: SlotRegistryAction) => void;
 type GetRegistry = () => SlotRegistry;
@@ -185,13 +193,45 @@ export class LaunchController {
     private readonly applyAction: ApplyAction,
   ) {}
 
-  assignSlot(ctx: ExtensionContext, rawArgs: string): void {
+  getAvailableAgents(cwd: string): AgentDefinition[] {
+    return sortAgentsForPicker(discoverAgents(cwd));
+  }
+
+  async pickAssignmentForSlot(ctx: ExtensionContext, slotId: SlotId, title = "Select Assignment"): Promise<string | null> {
+    const agents = this.getAvailableAgents(ctx.cwd);
+    if (agents.length === 0) {
+      ctx.ui.notify("No Assignments found in project/user scope.", "warning");
+      return null;
+    }
+
+    const options = agents.map((agent) => formatAgentPickerLabel(agent));
+    const selected = await ctx.ui.select(`${title} (${slotId})`, options, { timeout: 30_000 });
+    if (!selected) return null;
+
+    const index = options.indexOf(selected);
+    if (index < 0) return null;
+    return agents[index].runtimeName;
+  }
+
+  async assignSlot(ctx: ExtensionContext, rawArgs: string): Promise<void> {
     const { slotId, assignment } = parseAssignArgs(rawArgs);
 
     if (!slotId || !assignment) {
       ctx.ui.notify("Usage: /scc-assign <slot-id> <assignment>", "warning");
       return;
     }
+
+    await this.setSlotAssignment(ctx, slotId, assignment, { sourceLabel: "manual assignment" });
+  }
+
+  async setSlotAssignment(
+    ctx: ExtensionContext,
+    slotId: SlotId,
+    assignment: string,
+    options?: { sourceLabel?: string; silent?: boolean },
+  ): Promise<AssignmentUpdateResult> {
+    const readiness = await this.prepareAssignmentChangeOnBusySlot(ctx, slotId, options);
+    if (readiness !== "ok") return readiness;
 
     const agents = discoverAgents(ctx.cwd);
     const resolved = resolveAssignment(assignment, agents);
@@ -202,8 +242,11 @@ export class LaunchController {
         slotId,
         assignment,
       });
-      ctx.ui.notify(`Assignment unresolved for ${slotId}: ${assignment}`, "warning");
-      return;
+      if (!options?.silent) {
+        const source = options?.sourceLabel ? ` (${options.sourceLabel})` : "";
+        ctx.ui.notify(`Assignment unresolved for ${slotId}${source}: ${assignment}`, "warning");
+      }
+      return "unresolved";
     }
 
     this.applyAction(ctx, {
@@ -211,7 +254,70 @@ export class LaunchController {
       slotId,
       assignment: resolved.runtimeName,
     });
-    ctx.ui.notify(`Assigned ${slotId} -> ${resolved.runtimeName}`, "info");
+
+    if (!options?.silent) {
+      const source = options?.sourceLabel ? ` (${options.sourceLabel})` : "";
+      ctx.ui.notify(`Assigned ${slotId} -> ${resolved.runtimeName}${source}`, "info");
+    }
+
+    return "assigned";
+  }
+
+  async clearSlotAssignment(
+    ctx: ExtensionContext,
+    slotId: SlotId,
+    options?: { sourceLabel?: string; silent?: boolean },
+  ): Promise<AssignmentUpdateResult> {
+    const readiness = await this.prepareAssignmentChangeOnBusySlot(ctx, slotId, options);
+    if (readiness !== "ok") return readiness;
+
+    this.applyAction(ctx, {
+      type: "clear_slot",
+      slotId,
+    });
+
+    if (!options?.silent) {
+      const source = options?.sourceLabel ? ` (${options.sourceLabel})` : "";
+      ctx.ui.notify(`Cleared Assignment on ${slotId}${source}`, "info");
+    }
+
+    return "cleared";
+  }
+
+  private async prepareAssignmentChangeOnBusySlot(
+    ctx: ExtensionContext,
+    slotId: SlotId,
+    options?: { sourceLabel?: string; silent?: boolean },
+  ): Promise<"ok" | "canceled" | "interrupt_timeout"> {
+    const existingRun = this.runs.get(slotId);
+    if (!existingRun) return "ok";
+
+    const decision = await ctx.ui.select(
+      `Slot ${slotId} is Running (assignment change)`,
+      ["Override", "Wait"],
+      { timeout: 20_000 },
+    );
+
+    if (decision !== "Override") {
+      this.applyAction(ctx, {
+        type: "run_event_line",
+        slotId,
+        runId: existingRun.runId,
+        line: `${formatRelativePrefix(existingRun.startedAt)} [system] assignment change canceled (Wait)`,
+      });
+      if (!options?.silent) ctx.ui.notify(`Assignment unchanged for ${slotId} (Wait).`, "info");
+      return "canceled";
+    }
+
+    const interrupted = await this.interruptRun(ctx, existingRun);
+    if (!interrupted) {
+      if (!options?.silent) {
+        ctx.ui.notify(`Interrupt timeout on ${slotId}. Kept old Assignment.`, "warning");
+      }
+      return "interrupt_timeout";
+    }
+
+    return "ok";
   }
 
   async launchSlot(ctx: ExtensionContext, rawArgs: string): Promise<void> {
@@ -226,6 +332,11 @@ export class LaunchController {
 
     if (!slot.assignment) {
       ctx.ui.notify(`Slot ${slotId} has no Assignment. Use /scc-assign first.`, "warning");
+      return;
+    }
+
+    if (slot.state === "unresolved") {
+      ctx.ui.notify(`Slot ${slotId} is UNRESOLVED. Select substitute Assignment before launch.`, "warning");
       return;
     }
 
@@ -248,7 +359,7 @@ export class LaunchController {
           type: "run_event_line",
           slotId,
           runId: existingRun.runId,
-          line: `${formatRelativePrefix(existingRun.startedAt)} [system] launch canceled (Wait)` ,
+          line: `${formatRelativePrefix(existingRun.startedAt)} [system] launch canceled (Wait)`,
         });
         ctx.ui.notify(`Launch canceled for ${slotId} (Wait).`, "info");
         return;

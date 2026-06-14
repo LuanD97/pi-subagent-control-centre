@@ -1,18 +1,31 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { mapRuntimeEventToAction, parseMockRuntimeEvent } from "./subagent-control-centre/events";
 import { LaunchController } from "./subagent-control-centre/launch";
+import { SlotEventLogger } from "./subagent-control-centre/logging";
 import {
   createDefaultSlotRegistry,
   DEFAULT_SLOT_COUNT,
   reduceSlotRegistry,
+  SLOT_IDS,
   summarizeStates,
+  type SlotId,
   type SlotRegistry,
   type SlotRegistryAction,
 } from "./subagent-control-centre/state";
 import { SubagentGridWidget } from "./subagent-control-centre/widget";
+import {
+  buildPresetApplyPlan,
+  discoverTeamPresets,
+  expandedPreview,
+  expectedPresetPaths,
+  namesOnlyPreview,
+  presetPickerLabel,
+  type TeamPreset,
+} from "./subagent-control-centre/presets";
 
 const STATUS_KEY = "subagent-control-centre";
 const WIDGET_KEY = "subagent-grid";
+const PRESET_PREVIEW_WIDGET_KEY = "subagent-preset-preview";
 
 function renderDiagnostics(ctx: ExtensionContext, registry: SlotRegistry): void {
   const counts = summarizeStates(registry);
@@ -30,11 +43,99 @@ function renderDiagnostics(ctx: ExtensionContext, registry: SlotRegistry): void 
   });
 }
 
+function toSlotId(raw: string): SlotId | null {
+  const value = raw.trim();
+  if (!SLOT_IDS.includes(value as SlotId)) return null;
+  return value as SlotId;
+}
+
+function missingPresetsMessage(cwd: string): string {
+  const paths = expectedPresetPaths(cwd);
+  return [
+    "No Team Presets found.",
+    `project: ${paths.project}`,
+    `user: ${paths.user}`,
+  ].join(" ");
+}
+
+function parsePresetArgs(rawArgs: string): { query: string; expanded: boolean } {
+  const parts = rawArgs
+    .split(" ")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  let expanded = false;
+  const queryParts: string[] = [];
+
+  for (const part of parts) {
+    if (part === "--expand" || part === "-x") {
+      expanded = true;
+    } else {
+      queryParts.push(part);
+    }
+  }
+
+  return {
+    query: queryParts.join(" "),
+    expanded,
+  };
+}
+
+async function resolvePresetSelection(
+  ctx: ExtensionContext,
+  presets: TeamPreset[],
+  query: string,
+): Promise<TeamPreset | null> {
+  if (presets.length === 0) return null;
+
+  if (!query) {
+    const labels = presets.map((preset) => presetPickerLabel(preset));
+    const selected = await ctx.ui.select("Select Team Preset", labels, { timeout: 30_000 });
+    if (!selected) return null;
+    const index = labels.indexOf(selected);
+    return index >= 0 ? presets[index] : null;
+  }
+
+  const exactLabel = presets.find((preset) => presetPickerLabel(preset) === query);
+  if (exactLabel) return exactLabel;
+
+  const byName = presets.filter((preset) => preset.name === query);
+  if (byName.length === 1) return byName[0];
+
+  if (byName.length > 1) {
+    const labels = byName.map((preset) => presetPickerLabel(preset));
+    const selected = await ctx.ui.select(`Preset name collision: ${query}`, labels, {
+      timeout: 30_000,
+    });
+    if (!selected) return null;
+    const index = labels.indexOf(selected);
+    return index >= 0 ? byName[index] : null;
+  }
+
+  const partial = presets.filter((preset) => presetPickerLabel(preset).includes(query));
+  if (partial.length === 1) return partial[0];
+
+  if (partial.length > 1) {
+    const labels = partial.map((preset) => presetPickerLabel(preset));
+    const selected = await ctx.ui.select(`Choose preset matching: ${query}`, labels, {
+      timeout: 30_000,
+    });
+    if (!selected) return null;
+    const index = labels.indexOf(selected);
+    return index >= 0 ? partial[index] : null;
+  }
+
+  return null;
+}
+
 export default function subagentControlCentre(pi: ExtensionAPI): void {
   let registry = createDefaultSlotRegistry();
 
+  let eventLogger: SlotEventLogger | null = null;
+
   const applyAction = (ctx: ExtensionContext, action: SlotRegistryAction): void => {
     registry = reduceSlotRegistry(registry, action);
+    eventLogger?.logAction(action);
     renderDiagnostics(ctx, registry);
   };
 
@@ -44,11 +145,14 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   );
 
   pi.on("session_start", async (_event, ctx) => {
+    eventLogger = new SlotEventLogger(ctx.cwd);
+    eventLogger.logSystem("session_start", { cwd: ctx.cwd });
     renderDiagnostics(ctx, registry);
-    ctx.ui.notify("Subagent Control Centre M1+M2+M3 loaded (state + grid + launch).", "info");
+    ctx.ui.notify("Subagent Control Centre M1+M2+M3+M4 loaded (state + grid + launch + presets).", "info");
   });
 
   pi.on("session_shutdown", async () => {
+    eventLogger?.logSystem("session_shutdown");
     launchController.dispose();
   });
 
@@ -57,6 +161,16 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       renderDiagnostics(ctx, registry);
       ctx.ui.notify("SCC diagnostics refreshed.", "info");
+    },
+  });
+
+  pi.registerCommand("scc-log-path", {
+    description: "Show structured Slot/Run log path",
+    handler: async (_args, ctx) => {
+      if (!eventLogger) {
+        eventLogger = new SlotEventLogger(ctx.cwd);
+      }
+      ctx.ui.notify(`SCC log path: ${eventLogger.filePath}`, "info");
     },
   });
 
@@ -96,7 +210,220 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   pi.registerCommand("scc-assign", {
     description: "Assign agent to Slot: /scc-assign <slot-id> <assignment>",
     handler: async (args, ctx) => {
-      launchController.assignSlot(ctx, args ?? "");
+      await launchController.assignSlot(ctx, args ?? "");
+    },
+  });
+
+  pi.registerCommand("scc-assign-pick", {
+    description: "Pick Assignment interactively: /scc-assign-pick <slot-id>",
+    handler: async (args, ctx) => {
+      const slotId = toSlotId(args ?? "");
+      if (!slotId) {
+        ctx.ui.notify("Usage: /scc-assign-pick <slot-1..slot-6>", "warning");
+        return;
+      }
+
+      const selected = await launchController.pickAssignmentForSlot(ctx, slotId, "Pick Assignment");
+      if (!selected) {
+        ctx.ui.notify(`No Assignment selected for ${slotId}.`, "info");
+        return;
+      }
+
+      await launchController.setSlotAssignment(ctx, slotId, selected, {
+        sourceLabel: "picker",
+      });
+    },
+  });
+
+  pi.registerCommand("scc-substitute", {
+    description: "Resolve UNRESOLVED Slot: /scc-substitute <slot-id>",
+    handler: async (args, ctx) => {
+      const slotId = toSlotId(args ?? "");
+      if (!slotId) {
+        ctx.ui.notify("Usage: /scc-substitute <slot-1..slot-6>", "warning");
+        return;
+      }
+
+      const slot = registry.slots[slotId];
+      if (slot.state !== "unresolved") {
+        ctx.ui.notify(`Slot ${slotId} not UNRESOLVED.`, "info");
+        return;
+      }
+
+      const selected = await launchController.pickAssignmentForSlot(ctx, slotId, "Substitute Assignment");
+      if (!selected) {
+        ctx.ui.notify(`No substitute selected for ${slotId}.`, "info");
+        return;
+      }
+
+      await launchController.setSlotAssignment(ctx, slotId, selected, {
+        sourceLabel: "substitute",
+      });
+    },
+  });
+
+  pi.registerCommand("scc-preset-list", {
+    description: "List Team Presets from project + user scope",
+    handler: async (_args, ctx) => {
+      const presets = discoverTeamPresets(ctx.cwd);
+      if (presets.length === 0) {
+        ctx.ui.notify(missingPresetsMessage(ctx.cwd), "warning");
+        return;
+      }
+
+      const lines = presets.map((preset) => `${presetPickerLabel(preset)} <- ${preset.storagePath}`);
+      ctx.ui.setWidget(PRESET_PREVIEW_WIDGET_KEY, lines, { placement: "belowEditor" });
+      ctx.ui.notify(`Listed ${presets.length} Team Presets.`, "info");
+    },
+  });
+
+  pi.registerCommand("scc-preset-preview", {
+    description: "Preview preset: /scc-preset-preview [name|name [scope]] [--expand]",
+    handler: async (args, ctx) => {
+      const { query, expanded } = parsePresetArgs(args ?? "");
+      const presets = discoverTeamPresets(ctx.cwd);
+      if (presets.length === 0) {
+        ctx.ui.notify(missingPresetsMessage(ctx.cwd), "warning");
+        return;
+      }
+
+      const preset = await resolvePresetSelection(ctx, presets, query);
+      if (!preset) {
+        ctx.ui.notify(`Preset not found: ${query || "(selection canceled)"}`, "warning");
+        return;
+      }
+
+      const agents = launchController.getAvailableAgents(ctx.cwd);
+      const lines = expanded ? expandedPreview(preset, agents) : namesOnlyPreview(preset);
+      const header = `${presetPickerLabel(preset)} <- ${preset.storagePath}`;
+      ctx.ui.setWidget(PRESET_PREVIEW_WIDGET_KEY, [header, ...lines], { placement: "belowEditor" });
+      ctx.ui.notify(`Previewed ${presetPickerLabel(preset)}${expanded ? " (expanded)" : ""}.`, "info");
+    },
+  });
+
+  pi.registerCommand("scc-preset-preview-clear", {
+    description: "Clear preset preview widget",
+    handler: async (_args, ctx) => {
+      ctx.ui.setWidget(PRESET_PREVIEW_WIDGET_KEY, undefined, { placement: "belowEditor" });
+      ctx.ui.notify("Preset preview cleared.", "info");
+    },
+  });
+
+  const applyPresetHandler = async (args: string | undefined, ctx: ExtensionContext): Promise<void> => {
+    const presets = discoverTeamPresets(ctx.cwd);
+    if (presets.length === 0) {
+      ctx.ui.notify(missingPresetsMessage(ctx.cwd), "warning");
+      return;
+    }
+
+    const preset = await resolvePresetSelection(ctx, presets, (args ?? "").trim());
+    if (!preset) {
+      ctx.ui.notify(`Preset not found: ${(args ?? "").trim() || "(selection canceled)"}`, "warning");
+      return;
+    }
+
+    const confirm = await ctx.ui.confirm(
+      "Apply Team Preset",
+      [
+        `Preset: ${presetPickerLabel(preset)}`,
+        `Source: ${preset.storagePath}`,
+        "Policy: full replacement (unmatched Slots cleared).",
+        "",
+        ...namesOnlyPreview(preset),
+      ].join("\n"),
+    );
+
+    if (!confirm) {
+      ctx.ui.notify(`Preset apply canceled: ${presetPickerLabel(preset)}`, "info");
+      return;
+    }
+
+    const unresolved: Array<{ slotId: SlotId; missingAssignment: string }> = [];
+    let assigned = 0;
+    let cleared = 0;
+    let canceled = 0;
+    let interruptTimeout = 0;
+
+    const applyPlan = buildPresetApplyPlan(preset);
+
+    for (const step of applyPlan) {
+      if (step.action === "assign") {
+        const result = await launchController.setSlotAssignment(ctx, step.slotId, step.assignment!, {
+          sourceLabel: `preset:${preset.name}`,
+          silent: true,
+        });
+
+        if (result === "assigned") assigned += 1;
+        else if (result === "unresolved") unresolved.push({ slotId: step.slotId, missingAssignment: step.assignment! });
+        else if (result === "canceled") canceled += 1;
+        else if (result === "interrupt_timeout") interruptTimeout += 1;
+        continue;
+      }
+
+      const result = await launchController.clearSlotAssignment(ctx, step.slotId, {
+        sourceLabel: `preset:${preset.name}`,
+        silent: true,
+      });
+
+      if (result === "cleared") cleared += 1;
+      else if (result === "canceled") canceled += 1;
+      else if (result === "interrupt_timeout") interruptTimeout += 1;
+    }
+
+    let substitutesResolved = 0;
+    let substitutesRemaining = 0;
+
+    for (const item of unresolved) {
+      const selected = await launchController.pickAssignmentForSlot(
+        ctx,
+        item.slotId,
+        `Substitute for ${item.slotId} (${item.missingAssignment})`,
+      );
+
+      if (!selected) {
+        substitutesRemaining += 1;
+        continue;
+      }
+
+      const result = await launchController.setSlotAssignment(ctx, item.slotId, selected, {
+        sourceLabel: "substitute",
+        silent: true,
+      });
+
+      if (result === "assigned") {
+        substitutesResolved += 1;
+      } else {
+        substitutesRemaining += 1;
+      }
+    }
+
+    renderDiagnostics(ctx, registry);
+
+    const summary = [
+      `Preset applied: ${presetPickerLabel(preset)}`,
+      `assigned:${assigned}`,
+      `cleared:${cleared}`,
+      `unresolved:${unresolved.length}`,
+      `substitutes_resolved:${substitutesResolved}`,
+      `substitutes_remaining:${substitutesRemaining}`,
+      `canceled:${canceled}`,
+      `interrupt_timeout:${interruptTimeout}`,
+    ].join(" ");
+
+    ctx.ui.notify(summary, unresolved.length > 0 || substitutesRemaining > 0 ? "warning" : "info");
+  };
+
+  pi.registerCommand("scc-preset-apply", {
+    description: "Apply Team Preset: /scc-preset-apply [name|name [scope]]",
+    handler: async (args, ctx) => {
+      await applyPresetHandler(args, ctx);
+    },
+  });
+
+  pi.registerCommand("scc-prset-apply", {
+    description: "Alias for /scc-preset-apply",
+    handler: async (args, ctx) => {
+      await applyPresetHandler(args, ctx);
     },
   });
 

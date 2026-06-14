@@ -168,15 +168,15 @@ After validation passes, update docs/implementation-plan.md:
 - Preset apply clears unmatched slots (full replacement)
 
 ### Tasks
-- [ ] Implement preset file loaders (project + user).
-- [ ] Implement collision-safe picker labels.
-- [ ] Implement names-only preview + expand hook.
-- [ ] Implement unresolved/substitute flow.
-- [ ] Implement unmatched clear behavior.
+- [x] Implement preset file loaders (project + user).
+- [x] Implement collision-safe picker labels.
+- [x] Implement names-only preview + expand hook.
+- [x] Implement unresolved/substitute flow.
+- [x] Implement unmatched clear behavior.
 
 ### Exit Criteria
-- Apply preset deterministically.
-- Missing agents recoverable via substitute picker.
+- [ ] Apply preset deterministically. _(fixed-order `buildPresetApplyPlan` wired; pending live preset command validation)_
+- [ ] Missing agents recoverable via substitute picker. _(pending live unresolved recovery check)_
 
 ---
 
@@ -199,8 +199,8 @@ After validation passes, update docs/implementation-plan.md:
 9. Line formatting and width truncation.
 
 ### Tasks
-- [ ] Add event logging hooks.
-- [ ] Add unit tests for state/policy reducers.
+- [x] Add event logging hooks. _(`SlotEventLogger` JSONL sink + `/scc-log-path` command)_
+- [x] Add unit tests for state/policy reducers. _(state reducer tests added in `tests/state.reducer.test.mjs`)_
 - [ ] Add widget smoke tests.
 - [ ] Run performance churn test and optimize hot paths.
 - [ ] Final doc sync (`CONTEXT.md`, ADR refs, this plan tracker).
