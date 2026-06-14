@@ -11,11 +11,11 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 | Milestone | Status | Done Date | Commit |
 |---|---|---|---|
 | M0 — Domain docs + ADR baseline | [x] | 2026-06-14 | fdcddd8 |
-| M1 — Extension skeleton + slot state engine | [x] | 2026-06-14 | pending |
-| M2 — Dashboard widget (below editor) | [x] | 2026-06-14 | pending |
-| M3 — Launch flow (Phase 1 interaction) | [x] | 2026-06-14 | pending |
+| M1 — Extension skeleton + slot state engine | [x] | 2026-06-14 | 5d093aa |
+| M2 — Dashboard widget (below editor) | [x] | 2026-06-14 | 5d093aa |
+| M3 — Launch flow (Phase 1 interaction) | [x] | 2026-06-14 | 5d093aa |
 | M4 — Team presets + assignment UX | [x] | 2026-06-14 | 4297b04 |
-| M5 — Integration + hardening | [ ] |  |  |
+| M5 — Integration + hardening | [x] | 2026-06-14 | cc863f6 |
 
 > Rule: when milestone done, tick checkbox + fill date + commit in table above.
 
@@ -61,7 +61,7 @@ After validation passes, update docs/implementation-plan.md:
 
 ---
 
-## [ ] Milestone M1 — Extension Skeleton + Slot State Engine
+## [x] Milestone M1 — Extension Skeleton + Slot State Engine
 
 ### Deliverables
 - Extension entry in `.pi/extensions/subagent-control-centre.ts` (or user global extension path for initial dev)
@@ -180,7 +180,7 @@ After validation passes, update docs/implementation-plan.md:
 
 ---
 
-## [ ] Milestone M5 — Integration + Hardening
+## [x] Milestone M5 — Integration + Hardening
 
 ### Deliverables
 - Structured logging hooks for slot/run events
@@ -201,13 +201,13 @@ After validation passes, update docs/implementation-plan.md:
 ### Tasks
 - [x] Add event logging hooks. _(`SlotEventLogger` JSONL sink + `/scc-log-path` command)_
 - [x] Add unit tests for state/policy reducers. _(state reducer tests added in `tests/state.reducer.test.mjs`)_
-- [ ] Add widget smoke tests.
-- [ ] Run performance churn test and optimize hot paths.
-- [ ] Final doc sync (`CONTEXT.md`, ADR refs, this plan tracker).
+- [x] Add widget smoke tests. _(`tests/widget.smoke.test.mjs`)_
+- [x] Run performance churn test and optimize hot paths. _(`tests/perf.churn.test.mjs`; reducer no-op guards + narrow fallback truncation fix)_
+- [x] Final doc sync (`CONTEXT.md`, ADR refs, this plan tracker).
 
 ### Exit Criteria
-- Core policies pass tests.
-- Widget remains responsive under concurrent slot updates.
+- [x] Core policies pass tests.
+- [x] Widget remains responsive under concurrent slot updates.
 
 ---
 
