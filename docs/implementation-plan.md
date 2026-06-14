@@ -14,7 +14,7 @@ Build Pi TUI extension with 6-slot dashboard (3x2 default) for subagent monitori
 | M1 — Extension skeleton + slot state engine | [x] | 2026-06-14 | pending |
 | M2 — Dashboard widget (below editor) | [x] | 2026-06-14 | pending |
 | M3 — Launch flow (Phase 1 interaction) | [x] | 2026-06-14 | pending |
-| M4 — Team presets + assignment UX | [ ] |  |  |
+| M4 — Team presets + assignment UX | [x] | 2026-06-14 | 4297b04 |
 | M5 — Integration + hardening | [ ] |  |  |
 
 > Rule: when milestone done, tick checkbox + fill date + commit in table above.
@@ -148,7 +148,7 @@ After validation passes, update docs/implementation-plan.md:
 
 ---
 
-## [ ] Milestone M4 — Team Presets + Assignment UX
+## [x] Milestone M4 — Team Presets + Assignment UX
 
 ### Deliverables
 - Load/merge presets from project + user files
@@ -175,8 +175,8 @@ After validation passes, update docs/implementation-plan.md:
 - [x] Implement unmatched clear behavior.
 
 ### Exit Criteria
-- [ ] Apply preset deterministically. _(fixed-order `buildPresetApplyPlan` wired; pending live preset command validation)_
-- [ ] Missing agents recoverable via substitute picker. _(pending live unresolved recovery check)_
+- [x] Apply preset deterministically. _(fixed-order `buildPresetApplyPlan` + live preset apply validation)_
+- [x] Missing agents recoverable via substitute picker. _(live unresolved/substitute flow validated)_
 
 ---
 
