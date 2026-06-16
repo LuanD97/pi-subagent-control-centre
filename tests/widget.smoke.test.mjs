@@ -101,3 +101,20 @@ test("SubagentGridWidget shows active preset and mode in banner", () => {
   assert.match(lines, /preset:feature-work/);
   assert.match(lines, /mode:chain/);
 });
+
+test("SubagentGridWidget keeps ANSI escapes balanced in wide layout", () => {
+  const registry = createDefaultSlotRegistry(1000);
+  const widget = new SubagentGridWidget(registry, {
+    fg: (_token, text) => `\u001b[31m${text}\u001b[0m`,
+    bold: (text) => `\u001b[1m${text}\u001b[0m`,
+  });
+
+  const plainLines = widget.render(120).map((line) => line.replace(/\u001b\[[0-9;]*m/g, ""));
+
+  for (const line of plainLines) {
+    assert.doesNotMatch(line, /\u001b/, "dangling ANSI escape in widget line");
+  }
+
+  assert.match(plainLines.join("\n"), /┌/);
+  assert.match(plainLines.join("\n"), /└/);
+});

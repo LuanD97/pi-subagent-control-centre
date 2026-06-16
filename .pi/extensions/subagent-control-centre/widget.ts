@@ -1,13 +1,6 @@
 import type { Component } from "@earendil-works/pi-tui";
+import { truncateToWidth } from "@earendil-works/pi-tui";
 import { SLOT_IDS, type SlotLifecycleState, type SlotRecord, type SlotRegistry } from "./state.ts";
-
-function truncateToWidth(input: string, width: number, ellipsis = "…"): string {
-  const text = String(input ?? "");
-  if (width <= 0) return "";
-  if (text.length <= width) return text;
-  if (width <= ellipsis.length) return ellipsis.slice(0, width);
-  return text.slice(0, width - ellipsis.length) + ellipsis;
-}
 
 const GRID_COLS = 3;
 const GRID_ROWS = 2;

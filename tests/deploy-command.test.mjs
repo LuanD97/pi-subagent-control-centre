@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const { default: subagentControlCentre } = await import("../.pi/extensions/subagent-control-centre.ts");
+const { loadExtensionModules } = await import("./helpers/load-extension-modules.mjs");
 const { parseDeployArgs } = await import("../.pi/extensions/subagent-control-centre/launch.ts");
 
 function createStubPi() {
@@ -71,17 +71,22 @@ test("parseDeployArgs handles chain/preset/slot forms", () => {
   });
 });
 
-test("extension registers only kept deploy surface", () => {
-  const pi = createStubPi();
-  subagentControlCentre(pi);
+test("extension registers only kept deploy surface", async () => {
+  const { entry, cleanup } = await loadExtensionModules();
+  try {
+    const pi = createStubPi();
+    entry.default(pi);
 
-  const names = pi.commands.map((command) => command.name);
-  assert.deepEqual(names, [
-    "scc-state",
-    "scc-slot",
-    "scc-preset-list",
-    "scc-preset-preview",
-    "scc-role-pick",
-    "scc-deploy",
-  ]);
+    const names = pi.commands.map((command) => command.name);
+    assert.deepEqual(names, [
+      "scc-state",
+      "scc-slot",
+      "scc-preset-list",
+      "scc-preset-preview",
+      "scc-role-pick",
+      "scc-deploy",
+    ]);
+  } finally {
+    cleanup();
+  }
 });
