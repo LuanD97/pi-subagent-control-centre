@@ -6,6 +6,14 @@
 - [x] `CONTEXT.md` updated to use **Role** terminology.
 - [x] Source code implementation landed.
 
+## Quick handoff summary
+- `/scc-deploy` is now sole orchestration entry. Parser handles `chain|parallel` prefix, bare preset defaults to `chain`, and numeric slot shorthand maps `1..6` to `slot-1..slot-6`.
+- Deploy flow now asks for target branch, renders inline deploy review, shows separate `<parallel plan>`, and pages chain launches in 6-Slot batches with `Continue` prompt between pages.
+- Cull-list commands are removed from command registry; kept surface is `scc-state`, `scc-slot`, `scc-preset-list`, `scc-preset-preview`, `scc-role-pick`, and `scc-deploy`.
+- Grid render regression fixed: widget truncation now uses ANSI-safe `pi-tui` `truncateToWidth` again.
+- Tests added for deploy parser, kept command surface, deploy review/parallel-plan helpers, and chain pagination batches.
+- Next agent should start in `.pi/extensions/subagent-control-centre.ts`, `.pi/extensions/subagent-control-centre/launch.ts`, and `tests/deploy-command.test.mjs`.
+
 ## Read first
 1. `CONTEXT.md`
 2. `docs/command-reference.md`
