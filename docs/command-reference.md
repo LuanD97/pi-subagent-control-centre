@@ -19,8 +19,6 @@ Authoritative glossary for Subagent Control Centre slash commands.
 | `/scc-preset-preview [name] [--expand]` | Keep | Preview preset before deploy. |
 | `/scc-deploy <preset\|1..6> [prompt] [--mode chain\|parallel]` | Keep | Main orchestration path; handles preset deploy and single-Slot launch. |
 | `/scc-role-pick <1..6>` | Keep / menu-only | Role selection escape hatch; also fixes unresolved Slots; menu-only once keyboard UI lands. |
-| `/scc-preset-preview-clear` | Hide | Cleanup utility. |
-| `/scc-log-path` | Hide | Debug aid. |
 | `/scc-assignment-scope` | Delete | Internal policy; not user-facing. |
 | `/scc-assignment-scope-set <project\|user\|both>` | Delete | Internal policy; not user-facing. |
 | `/scc-reset` | Delete | Dev-only reset. |

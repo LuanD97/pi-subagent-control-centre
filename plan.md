@@ -4,7 +4,7 @@
 - [x] Design locked with user.
 - [x] Command glossary centralized in `docs/command-reference.md`.
 - [x] `CONTEXT.md` updated to use **Role** terminology.
-- [ ] Source code implementation still pending.
+- [x] Source code implementation landed.
 
 ## Read first
 1. `CONTEXT.md`
@@ -20,19 +20,19 @@ Status legend: ✅ = implemented in runtime code; ⬜ = decided, not yet impleme
 | Decision | Implemented? | Notes |
 |---|---|---|
 | Term is **Role**, not Assignment. | ⬜ | Docs updated; runtime identifiers still need follow-through. |
-| Main orchestration command is `/scc-deploy`. | ⬜ | Parser/UI still pending. |
-| `/scc-deploy` handles both preset deploy and single-slot launch. | ⬜ | Not wired yet. |
-| `/scc-deploy` syntax is `mode prefix first`, e.g. `chain feature-work` or `parallel research-spike`. | ⬜ | Parser still pending. |
-| Bare preset defaults to `chain`. | ⬜ | Parser still pending. |
+| Main orchestration command is `/scc-deploy`. | ✅ | Parser/UI wired in runtime. |
+| `/scc-deploy` handles both preset deploy and single-slot launch. | ✅ | Deploy handler now routes preset vs slot. |
+| `/scc-deploy` syntax is `mode prefix first`, e.g. `chain feature-work` or `parallel research-spike`. | ✅ | Parser supports prefix + `--mode`. |
+| Bare preset defaults to `chain`. | ✅ | Default mode now chain when no explicit mode. |
 | Slot shorthand is numeric: `1..6` maps to `slot-1..slot-6`. | ✅ | Parsed in command layer now. |
-| One-slot deploy with undefined Role prompts user to choose Role first. | ⬜ | UI flow still pending. |
-| `scc-role-pick` exists only as menu/escape hatch and also resolves unresolved Slots. | ⬜ | Menu UI still pending. |
-| `scc-substitute` is deleted. | ⬜ | Must be removed in code. |
-| `scc-preset-apply` is deleted; deploy subsumes it. | ⬜ | Must be removed in code. |
-| `scc-launch` is deleted; deploy subsumes it. | ⬜ | Must be removed in code. |
-| `scc-assign` and `scc-assign-pick` are deleted; Role selection moves to picker/menu flow. | ⬜ | Must be removed in code. |
-| `scc-assignment-scope`, `scc-assignment-scope-set`, `scc-reset`, and `scc-event` are deleted. | ⬜ | Must be removed in code. |
-| `scc-preset-preview-clear` and `scc-log-path` are hidden utility/debug only. | ⬜ | Still present in code. |
+| One-slot deploy with undefined Role prompts user to choose Role first. | ✅ | Deploy path now opens Role picker fallback. |
+| `scc-role-pick` exists only as menu/escape hatch and also resolves unresolved Slots. | ✅ | Role picker command now registered. |
+| `scc-substitute` is deleted. | ✅ | Removed from command registry. |
+| `scc-preset-apply` is deleted; deploy subsumes it. | ✅ | Removed from command registry. |
+| `scc-launch` is deleted; deploy subsumes it. | ✅ | Removed from command registry. |
+| `scc-assign` and `scc-assign-pick` are deleted; Role selection moves to picker/menu flow. | ✅ | Removed from command registry. |
+| `scc-assignment-scope`, `scc-assignment-scope-set`, `scc-reset`, and `scc-event` are deleted. | ✅ | Removed from command registry. |
+| `scc-preset-preview-clear` and `scc-log-path` are hidden utility/debug only. | ✅ | Removed from command registry. |
 | Final deploy review stays inline in Control Centre. | ⬜ | UI not built yet. |
 | Confirm is navigable by arrow keys + Enter. | ⬜ | UI not built yet. |
 | Final review shows only preset + mode, Slot map, and target branch. | ⬜ | UI not built yet. |
@@ -52,19 +52,19 @@ Status legend: ✅ = implemented in runtime code; ⬜ = decided, not yet impleme
 
 ## Implementation checklist
 
-- [ ] Refactor command parser around `/scc-deploy` as sole entry.
-- [ ] Wire `chain` / `parallel` mode prefix parsing.
-- [ ] Wire bare preset → chain default.
-- [ ] Wire single-slot deploy via `/scc-deploy 1`.
-- [ ] Add Role picker fallback for undefined/unresolved Slot during deploy.
-- [ ] Remove cull-list commands from command registry.
-- [ ] Update command help / README to match cull list.
+- [x] Refactor command parser around `/scc-deploy` as sole entry.
+- [x] Wire `chain` / `parallel` mode prefix parsing.
+- [x] Wire bare preset → chain default.
+- [x] Wire single-slot deploy via `/scc-deploy 1`.
+- [x] Add Role picker fallback for undefined/unresolved Slot during deploy.
+- [x] Remove cull-list commands from command registry.
+- [x] Update command help / README to match cull list.
 - [ ] Add deploy final review UI.
 - [ ] Add `<parallel plan>` popup UI.
 - [ ] Add chain pagination / Continue chain flow.
 - [ ] Add per-Slot prompt edit popup.
 - [ ] Add branch/worktree isolation UI for mutating parallel deploy.
-- [ ] Add tests for parser, cull list, and deploy flow.
+- [x] Add tests for parser, cull list, and deploy flow.
 
 ## Scope / constraints
 - Do not reintroduce session-wide model allowlist/fallback prompt UX in normal deploy flow.
@@ -74,4 +74,4 @@ Status legend: ✅ = implemented in runtime code; ⬜ = decided, not yet impleme
 - No source code edits have been made in this handoff pass.
 
 ## Handoff context
-Repo now has docs and glossary aligned to this design. Next agent should implement from `docs/command-reference.md` + this checklist, then prune code paths and UI to match the cull list. Biggest remaining work is command parsing, deploy UI, and runtime orchestration for chain/parallel.
+Repo now has docs and glossary aligned to this design. Source code now has `/scc-deploy` + Role picker + cull-list prune in place. Next agent should finish inline deploy UI / chain pagination / parallel worktree orchestration.

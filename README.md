@@ -59,6 +59,6 @@ Authoritative command glossary: [`docs/command-reference.md`](docs/command-refer
 - No Roles in picker:
   - confirm `pi-subagents` is installed
   - confirm `.pi/agents/**/*.md` exists for custom agents
-- Want the event log:
-  - run `/scc-log-path`
+  - use `/scc-role-pick <1..6>` for manual Slot Role selection
+- Need event log:
   - inspect `.pi/logs/subagent-control-centre.events.jsonl`
