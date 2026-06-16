@@ -2,10 +2,16 @@
   "name": "pi-subagent-control-centre",
   "version": "0.1.0",
   "description": "Pi TUI Subagent Control Centre extension",
+  "type": "module",
   "license": "MIT",
   "keywords": [
     "pi-package"
   ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:watch": "node --test --watch tests/*.test.mjs",
+    "check:phase1": "node scripts/phase1-evidence.mjs"
+  },
   "pi": {
     "extensions": [
       "./.pi/extensions/subagent-control-centre.ts"

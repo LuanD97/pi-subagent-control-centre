@@ -9,10 +9,10 @@ Define shared domain language for Pi TUI extension showing 6-slot subagent contr
 |---|---|
 | Slot | Eligible tile entity with stable identity (`slot-1..n`) rendered in grid. Default visible grid 6 slots (3x2). |
 | Slot ID | Stable identifier like `slot-1`, independent from row/column position. |
-| Assignment | Agent definition bound to slot (example: `planner`, `reviewer-lite`). |
+| Assignment | Agent definition bound to slot (example: `planner`, `reviewer`). |
 | Run | One execution instance for assigned slot. Has unique run id and lifecycle state. |
 | Run ID | Unique identifier for one run instance, used for status/stream/control calls. |
-| Team Preset | Saved bundle of slot assignments to apply quickly. |
+| Team Preset | Saved bundle of slot assignments plus execution mode and optional step/wave plan. |
 | Placeholder | Gray tile shown when slot unassigned or assigned but inactive. |
 
 ## Slot State Model
@@ -34,6 +34,9 @@ Define shared domain language for Pi TUI extension showing 6-slot subagent contr
 - Future phases may allow configurable rows/columns while preserving slot model.
 - Slots are "eligible" positions; they exist even with no assignment.
 - User can populate via Team Preset or manual per-slot assignment.
+- Team Preset may define execution mode: `chain` or `parallel`.
+- Chain Preset uses ordered steps with optional human pause gates.
+- Parallel Preset uses explicit waves with slot + agent pairs.
 - Preset apply can overwrite current assignments based on chosen policy.
 - Live stream preview in each tile shows last 1 line only.
 - Slot lifecycle transition is also shown near tile header as compact status badge.
@@ -81,7 +84,7 @@ Define shared domain language for Pi TUI extension showing 6-slot subagent contr
   - user-global presets (personal/shared across repos) at `~/.pi/agent/presets/subagent-teams.json`
 - Preset picker should show source label for each preset.
 - Name collisions are not auto-resolved; show both entries with scope suffix.
-- Preset preview defaults to slot->agent names only; optional expand shows richer metadata.
+- Preset preview defaults to mode + slot->agent names; optional expand shows steps/waves, inputs, outputs, and richer metadata.
 - If preset references missing agent, apply unresolved slot state and offer substitute-agent selection.
 - Unresolved slots use badge text `UNRESOLVED`.
 - Unresolved slots cannot launch runs until mapped to valid agent.

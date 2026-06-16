@@ -21,7 +21,6 @@ subagent({
   action: "create",
   config: {
     name: "reviewer-lite",
-    package: "myteam",
     description: "Fast review pass",
     systemPrompt: "Review diffs for correctness, tests, simplicity.",
     systemPromptMode: "replace",
@@ -29,10 +28,10 @@ subagent({
     tools: "read,grep,find,ls,bash"
   }
 })
-subagent({ action: "get", agent: "myteam.reviewer-lite" })
+subagent({ action: "get", agent: "reviewer-lite" })
 subagent({
   action: "update",
-  agent: "myteam.reviewer-lite",
+  agent: "reviewer-lite",
   config: { thinking: "high" }
 })
 ```

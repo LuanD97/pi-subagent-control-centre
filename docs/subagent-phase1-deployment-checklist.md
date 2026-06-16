@@ -1,5 +1,12 @@
 ## Phase 1 Deployment Readiness Checklist (final, contract-compliant)
 
+### Automation snapshot (quick run)
+- Command: `npm run check:phase1`
+- Output artifact: `docs/phase1-evidence.md`
+- Purpose: auto-verify code/test evidence for checklist items that are machine-checkable.
+- Manual gates still required for operator approvals and live pilot decisions.
+- Current operator policy override (session): mutating-tool warning+confirm once per Slot per session; no hard per-cycle writer gate.
+
 ### 1) Scope lock (must hold)
 - [ ] Core deliverable now: Pi TUI extension with fixed 6-Slot grid (3x2), stable Slot IDs `slot-1..slot-6`.
 - [ ] Phase 1 scope only: monitor + launch.
@@ -25,7 +32,7 @@
 ### 4) Human decision gates (approval required)
 - [ ] Gate A: Assignment scope policy approved (`project` / `user` / `both`).
 - [ ] Gate B: model/provider allowlist approved.
-- [ ] Gate C: writer gate policy approved (explicit approve/deny each cycle).
+- [ ] Gate C: mutating-tool warning policy approved (warn+confirm once per Slot per session).
 - [ ] Gate D: pilot duration + thresholds approved for optional external ops panel.
 - [ ] Gate E: no-scope-creep rule approved (Phase 2 controls deferred).
 
@@ -88,12 +95,12 @@
 - [ ] `grep -R "\\[assistant\\]\\|\\[tool:\\|\\[state\\]\\|\\[system\\]\\|\\+0s\\|thinking" CONTEXT.md docs .pi/extensions`
 - [ ] Evidence confirms 1-line preview, relative timestamp prefix, no thinking stream display.
 
-#### 6.5 Parallel pre-write + writer gate proof (timeline-grade)
+#### 6.5 Parallel pre-write + mutating-warning proof (timeline-grade)
 - [ ] Export ordered timeline by timestamp + Run ID + Assignment + state.
 - [ ] `jq -r 'select(.run_id!=null) | [.timestamp,.run_id,.assignment,.event,.state] | @tsv' <session.jsonl> | sort`
-- [ ] Evidence row proves at least two pre-write Runs overlap before writer Run start.
-- [ ] Evidence row proves `approval_event_ts < writer_run_start_ts` in same cycle.
-- [ ] No writer Run exists without prior approval event in same cycle.
+- [ ] Evidence row proves at least two pre-write Runs overlap before mutating Run start (if using planner/reviewer/validator pattern).
+- [ ] Evidence row proves first mutating launch per Slot shows warning+confirm.
+- [ ] Evidence row proves repeat mutating launch on same Slot in same session skips repeated warning.
 
 #### 6.6 `context: fork` provenance proof
 - [ ] `grep -R "\"context\"\\s*:\\s*\"fork\"" ~/.pi/agent/sessions --line-number`
