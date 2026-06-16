@@ -33,10 +33,10 @@ Status legend: ✅ = implemented in runtime code; ⬜ = decided, not yet impleme
 | `scc-assign` and `scc-assign-pick` are deleted; Role selection moves to picker/menu flow. | ✅ | Removed from command registry. |
 | `scc-assignment-scope`, `scc-assignment-scope-set`, `scc-reset`, and `scc-event` are deleted. | ✅ | Removed from command registry. |
 | `scc-preset-preview-clear` and `scc-log-path` are hidden utility/debug only. | ✅ | Removed from command registry. |
-| Final deploy review stays inline in Control Centre. | ⬜ | UI not built yet. |
+| Final deploy review stays inline in Control Centre. | ✅ | Deploy review widget now renders inline before confirm. |
 | Confirm is navigable by arrow keys + Enter. | ⬜ | UI not built yet. |
 | Final review shows only preset + mode, Slot map, and target branch. | ⬜ | UI not built yet. |
-| `<parallel plan>` is a popup screen, not part of final review. | ⬜ | UI not built yet. |
+| `<parallel plan>` is a popup screen, not part of final review. | ✅ | Separate parallel-plan widget now renders alongside review. |
 | `<parallel plan>` shows all 6 Slots for parallel deploy, including read-only and mutating entries. | ⬜ | UI not built yet. |
 | Parallel mode is fixed to 6 Slots for now. | ⬜ | UI / runtime not built yet. |
 | Parallel mutating deploy uses per-Slot worktree/branch from orchestrator HEAD. | ⬜ | Branching/worktree isolation not built yet. |
@@ -59,8 +59,8 @@ Status legend: ✅ = implemented in runtime code; ⬜ = decided, not yet impleme
 - [x] Add Role picker fallback for undefined/unresolved Slot during deploy.
 - [x] Remove cull-list commands from command registry.
 - [x] Update command help / README to match cull list.
-- [ ] Add deploy final review UI.
-- [ ] Add `<parallel plan>` popup UI.
+- [x] Add deploy final review UI.
+- [x] Add `<parallel plan>` popup UI.
 - [ ] Add chain pagination / Continue chain flow.
 - [ ] Add per-Slot prompt edit popup.
 - [ ] Add branch/worktree isolation UI for mutating parallel deploy.
