@@ -36,7 +36,7 @@ test("SubagentGridWidget reflects running Slot data", () => {
   registry = reduceSlotRegistry(registry, {
     type: "assign_slot",
     slotId: "slot-1",
-    assignment: "team.worker-safe",
+    assignment: "worker",
     timestamp: 1100,
   });
 
@@ -68,8 +68,7 @@ test("SubagentGridWidget reflects running Slot data", () => {
   const widget = new SubagentGridWidget(registry, theme());
   const lines = widget.render(120).join("\n");
 
-  assert.match(lines, /team\.worker-safe/);
-  assert.match(lines, /RUNNING/);
+  assert.match(lines, /worker/);  assert.match(lines, /RUNNING/);
   assert.match(lines, /tools: 3\/4 blocked:1/);
   assert.match(lines, /\+8s \[assistant\] done/);
 });
@@ -85,4 +84,20 @@ test("SubagentGridWidget uses narrow fallback when width too small", () => {
   for (const line of lines) {
     assert.ok(line.length <= width, `line exceeds width: ${line.length} > ${width}`);
   }
+});
+
+test("SubagentGridWidget shows active preset and mode in banner", () => {
+  const registry = createDefaultSlotRegistry(1000);
+  const widget = new SubagentGridWidget(registry, theme(), {
+    active: false,
+    frame: 0,
+    progress: 1,
+    presetName: "feature-work",
+    presetMode: "chain",
+  });
+
+  const lines = widget.render(120).join("\n");
+
+  assert.match(lines, /preset:feature-work/);
+  assert.match(lines, /mode:chain/);
 });

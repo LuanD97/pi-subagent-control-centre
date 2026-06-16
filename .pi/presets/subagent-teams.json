@@ -1,32 +1,197 @@
 {
-  "template-phase1-balanced": {
-    "description": "Balanced 6-Slot template for monitor + launch workflow.",
+  "feature-work": {
+    "name": "feature-work",
+    "description": "Feature work chain: plan, prototype, pause for human review, then build and validate.",
+    "mode": "chain",
+    "steps": [
+      {
+        "id": "planner",
+        "agent": "planner",
+        "requiredInputs": ["issue", "context"],
+        "expectedOutputs": {
+          "summary": "Implementation plan with risks and validation path",
+          "checklist": ["Approach", "Risks", "Validation"]
+        }
+      },
+      {
+        "id": "prototyper",
+        "agent": "prototyper",
+        "pause": true,
+        "requiredInputs": ["plan"],
+        "expectedOutputs": {
+          "summary": "Throwaway prototype or pseudo-code to road test the idea",
+          "checklist": ["Prototype sketch", "Assumptions", "Risks"]
+        },
+        "notes": "Hard stop for user review before worker step"
+      },
+      {
+        "id": "worker",
+        "agent": "worker",
+        "requiredInputs": ["approved plan", "review notes"],
+        "expectedOutputs": {
+          "summary": "Implementation diff",
+          "checklist": ["Code changes", "Tests", "Residual risks"]
+        }
+      },
+      {
+        "id": "reviewer",
+        "agent": "reviewer",
+        "requiredInputs": ["diff"],
+        "expectedOutputs": {
+          "summary": "Review findings",
+          "checklist": ["Correctness", "Tests", "Maintainability"]
+        }
+      },
+      {
+        "id": "validator",
+        "agent": "validator",
+        "requiredInputs": ["diff", "tests"],
+        "expectedOutputs": {
+          "summary": "Validation results",
+          "checklist": ["Commands run", "Pass/fail", "Gaps"]
+        }
+      },
+      {
+        "id": "oracle",
+        "agent": "oracle",
+        "requiredInputs": ["findings"],
+        "expectedOutputs": {
+          "summary": "Final recommendation",
+          "checklist": ["Decision", "Tradeoffs", "Next steps"]
+        }
+      }
+    ],
     "slots": {
-      "slot-1": "team.planner-strict",
-      "slot-2": "team.reviewer-lite",
-      "slot-3": "team.worker-safe",
-      "slot-4": "team.researcher",
-      "slot-5": "team.context-builder",
-      "slot-6": "team.oracle"
+      "slot-1": "planner",
+      "slot-2": "prototyper",
+      "slot-3": "worker",
+      "slot-4": "reviewer",
+      "slot-5": "validator",
+      "slot-6": "oracle"
     }
   },
-  "template-phase1-execution": {
-    "description": "Execution-heavy template with two worker Assignments.",
+  "bugfix-triage": {
+    "name": "bugfix-triage",
+    "description": "Bugfix chain: diagnose, fix, review, validate, then decide.",
+    "mode": "chain",
+    "steps": [
+      {
+        "id": "planner",
+        "agent": "planner",
+        "requiredInputs": ["bug report", "logs", "repro"],
+        "expectedOutputs": {
+          "summary": "Root-cause hypothesis and fix plan",
+          "checklist": ["Cause", "Minimal fix", "Validation"]
+        }
+      },
+      {
+        "id": "worker",
+        "agent": "worker",
+        "requiredInputs": ["fix plan"],
+        "expectedOutputs": {
+          "summary": "Targeted bug fix diff",
+          "checklist": ["Patch", "Tests", "Regression risk"]
+        }
+      },
+      {
+        "id": "reviewer",
+        "agent": "reviewer",
+        "requiredInputs": ["diff"],
+        "expectedOutputs": {
+          "summary": "Review findings",
+          "checklist": ["Correctness", "Tests", "Residual risk"]
+        }
+      },
+      {
+        "id": "validator",
+        "agent": "validator",
+        "requiredInputs": ["diff", "tests"],
+        "expectedOutputs": {
+          "summary": "Validation results",
+          "checklist": ["Repro", "Pass/fail", "Gaps"]
+        }
+      },
+      {
+        "id": "oracle",
+        "agent": "oracle",
+        "requiredInputs": ["findings"],
+        "expectedOutputs": {
+          "summary": "Final triage call",
+          "checklist": ["Ship/hold", "Tradeoffs", "Next step"]
+        }
+      }
+    ],
     "slots": {
-      "slot-1": "team.planner-strict",
-      "slot-2": "team.reviewer-lite",
-      "slot-3": "team.worker-safe",
-      "slot-4": "team.worker-safe-2",
-      "slot-5": "team.validator",
-      "slot-6": "team.oracle"
+      "slot-1": "planner",
+      "slot-2": "worker",
+      "slot-3": "reviewer",
+      "slot-4": "validator",
+      "slot-5": "oracle"
     }
   },
-  "template-smoke-3slot": {
-    "description": "Small smoke template. Unmatched Slots clear on apply.",
+  "research-spike": {
+    "name": "research-spike",
+    "description": "Parallel research wave: gather sources, compress context, plan, and decide.",
+    "mode": "parallel",
+    "waves": [
+      {
+        "id": "wave-1",
+        "title": "Investigate",
+        "notes": "Launch all research slots together",
+        "steps": [
+          {
+            "id": "researcher",
+            "slotId": "slot-1",
+            "agent": "researcher",
+            "notes": "External evidence and primary sources"
+          },
+          {
+            "id": "context-builder",
+            "slotId": "slot-2",
+            "agent": "context-builder",
+            "notes": "Local repo context and constraints"
+          },
+          {
+            "id": "planner",
+            "slotId": "slot-3",
+            "agent": "planner",
+            "notes": "Shape follow-up plan from evidence"
+          },
+          {
+            "id": "oracle",
+            "slotId": "slot-4",
+            "agent": "oracle",
+            "notes": "Synthesize tradeoffs and recommendation"
+          }
+        ]
+      }
+    ],
     "slots": {
-      "slot-1": "team.planner-strict",
-      "slot-2": "team.worker-safe",
-      "slot-3": "team.reviewer-lite"
+      "slot-1": "researcher",
+      "slot-2": "context-builder",
+      "slot-3": "planner",
+      "slot-4": "oracle"
+    }
+  },
+  "smoke-check": {
+    "name": "smoke-check",
+    "description": "Small smoke preset for quick dashboard verification.",
+    "mode": "parallel",
+    "waves": [
+      {
+        "id": "wave-1",
+        "title": "Smoke",
+        "steps": [
+          { "id": "planner", "slotId": "slot-1", "agent": "planner" },
+          { "id": "worker", "slotId": "slot-2", "agent": "worker" },
+          { "id": "reviewer", "slotId": "slot-3", "agent": "reviewer" }
+        ]
+      }
+    ],
+    "slots": {
+      "slot-1": "planner",
+      "slot-2": "worker",
+      "slot-3": "reviewer"
     }
   }
 }

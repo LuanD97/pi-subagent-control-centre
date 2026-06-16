@@ -16,6 +16,8 @@ export interface BannerAnimationState {
   active: boolean;
   frame: number;
   progress: number;
+  presetName?: string;
+  presetMode?: "chain" | "parallel";
 }
 
 function statusBadge(state: SlotLifecycleState): string {
@@ -146,6 +148,7 @@ function centerLine(line: string, width: number): string {
 
 function renderBanner(width: number, theme: ThemeLike, intro?: BannerAnimationState): string[] {
   const title = "🤖 SUBAGENT CONTROL CENTRE";
+  const activeLabel = intro?.presetName && intro?.presetMode ? `preset:${intro.presetName} | mode:${intro.presetMode}` : null;
 
   if (intro?.active) {
     const spinnerFrames = ["|", "/", "-", "\\"];
@@ -178,9 +181,9 @@ function renderBanner(width: number, theme: ThemeLike, intro?: BannerAnimationSt
     return [theme.bold(base)];
   }
 
-  const top = centerLine("/::[ $ fork | run | monitor | launch ]::\\", width);
+  const top = centerLine(activeLabel ?? "/::[ $ fork | run | monitor | launch ]::\\", width);
   const mid = centerLine(`|> ${title} <|`, width);
-  const bot = centerLine("\\::[ status: live | mode: phase-1 ]::/", width);
+  const bot = centerLine(activeLabel ? "\\::[ active preset loaded ]::/" : "\\::[ status: live | mode: phase-1 ]::/", width);
 
   return [theme.fg("muted", top), theme.bold(mid), theme.fg("muted", bot)];
 }
