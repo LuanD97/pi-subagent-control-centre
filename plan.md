@@ -40,10 +40,10 @@ Status legend: ✅ = implemented in runtime code; ⬜ = decided, not yet impleme
 | `<parallel plan>` shows all 6 Slots for parallel deploy, including read-only and mutating entries. | ⬜ | UI not built yet. |
 | Parallel mode is fixed to 6 Slots for now. | ⬜ | UI / runtime not built yet. |
 | Parallel mutating deploy uses per-Slot worktree/branch from orchestrator HEAD. | ⬜ | Branching/worktree isolation not built yet. |
-| Target branch is asked every deploy. | ⬜ | UI flow not built yet. |
+| Target branch is asked every deploy. | ✅ | Deploy flow prompts for target branch before launch. |
 | Orchestrator session model is default; no session-wide allowlist/fallback prompt in normal deploy flow. | ⬜ | Model UX not refactored yet. |
 | Chain mode uses top-right step number in Slot boxes, aligned to Slot identity. | ⬜ | UI not built yet. |
-| Chain longer than 6 steps paginates: execute first 6, then prompt user to Continue chain. | ⬜ | Runtime/UI not built yet. |
+| Chain longer than 6 steps paginates: execute first 6, then prompt user to Continue chain. | ✅ | Chain batches now page through 6-slot launches. |
 | Per-Slot prompt edit popup is live prompt only; no diff/original display. | ⬜ | UI not built yet. |
 | Per-Slot prompt edits are one-off overrides for current deploy/run, not preset mutation. | ⬜ | UI not built yet. |
 | Top-level objective stays fixed; change it by restarting deploy with new prompt. | ⬜ | Deploy UI/parser not built yet. |
@@ -61,7 +61,7 @@ Status legend: ✅ = implemented in runtime code; ⬜ = decided, not yet impleme
 - [x] Update command help / README to match cull list.
 - [x] Add deploy final review UI.
 - [x] Add `<parallel plan>` popup UI.
-- [ ] Add chain pagination / Continue chain flow.
+- [x] Add chain pagination / Continue chain flow.
 - [ ] Add per-Slot prompt edit popup.
 - [ ] Add branch/worktree isolation UI for mutating parallel deploy.
 - [x] Add tests for parser, cull list, and deploy flow.
