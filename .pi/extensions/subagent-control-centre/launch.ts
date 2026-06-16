@@ -18,7 +18,7 @@ import {
   type AssignmentScope,
   type ModelPolicyConfig,
 } from "./policies";
-import { SLOT_IDS, type SlotId, type SlotRegistry, type SlotRegistryAction } from "./state";
+import { normalizeSlotToken, type SlotId, type SlotRegistry, type SlotRegistryAction } from "./state";
 
 const INTERRUPT_TIMEOUT_MS = 10_000;
 
@@ -44,10 +44,6 @@ export type AssignmentUpdateResult = "assigned" | "cleared" | "unresolved" | "ca
 
 type ApplyAction = (ctx: ExtensionContext, action: SlotRegistryAction) => void;
 type GetRegistry = () => SlotRegistry;
-
-function isValidSlotId(value: string): value is SlotId {
-  return SLOT_IDS.includes(value as SlotId);
-}
 
 function formatRelativePrefix(startedAt: number, now = Date.now()): string {
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
@@ -125,10 +121,11 @@ function parseLaunchArgs(args: string): { slotId: SlotId | null; prompt: string 
   if (!trimmed) return { slotId: null, prompt: "" };
 
   const [slotToken, ...rest] = trimmed.split(" ");
-  if (!isValidSlotId(slotToken)) return { slotId: null, prompt: rest.join(" ").trim() };
+  const slotId = normalizeSlotToken(slotToken);
+  if (!slotId) return { slotId: null, prompt: rest.join(" ").trim() };
 
   return {
-    slotId: slotToken,
+    slotId,
     prompt: rest.join(" ").trim(),
   };
 }
@@ -138,10 +135,11 @@ function parseAssignArgs(args: string): { slotId: SlotId | null; assignment: str
   if (!trimmed) return { slotId: null, assignment: "" };
 
   const [slotToken, ...rest] = trimmed.split(" ");
-  if (!isValidSlotId(slotToken)) return { slotId: null, assignment: rest.join(" ").trim() };
+  const slotId = normalizeSlotToken(slotToken);
+  if (!slotId) return { slotId: null, assignment: rest.join(" ").trim() };
 
   return {
-    slotId: slotToken,
+    slotId,
     assignment: rest.join(" ").trim(),
   };
 }
@@ -243,7 +241,7 @@ export class LaunchController {
     const { slotId, assignment } = parseAssignArgs(rawArgs);
 
     if (!slotId || !assignment) {
-      ctx.ui.notify("Usage: /scc-assign <slot-id> <assignment>", "warning");
+      ctx.ui.notify("Usage: /scc-assign <1..6> <assignment>", "warning");
       return;
     }
 
@@ -418,7 +416,7 @@ export class LaunchController {
   async launchSlot(ctx: ExtensionContext, rawArgs: string): Promise<void> {
     const { slotId, prompt } = parseLaunchArgs(rawArgs);
     if (!slotId) {
-      ctx.ui.notify("Usage: /scc-launch <slot-id> [launch prompt]", "warning");
+      ctx.ui.notify("Usage: /scc-launch <1..6> [launch prompt]", "warning");
       return;
     }
 

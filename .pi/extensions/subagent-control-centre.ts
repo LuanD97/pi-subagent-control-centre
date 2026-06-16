@@ -8,6 +8,7 @@ import {
   DEFAULT_SLOT_COUNT,
   reduceSlotRegistry,
   SLOT_IDS,
+  normalizeSlotToken,
   summarizeStates,
   type SlotId,
   type SlotRegistry,
@@ -56,9 +57,7 @@ function renderDiagnostics(
 }
 
 function toSlotId(raw: string): SlotId | null {
-  const value = raw.trim();
-  if (!SLOT_IDS.includes(value as SlotId)) return null;
-  return value as SlotId;
+  return normalizeSlotToken(raw);
 }
 
 function missingPresetsMessage(cwd: string): string {
@@ -290,14 +289,15 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("scc-slot", {
-    description: "Show Slot details: /scc-slot <slot-id>",
+    description: "Show Slot details: /scc-slot <1..6>",
     handler: async (args, ctx) => {
-      const slotId = (args ?? "").trim() as keyof typeof registry.slots;
-      const slot = registry.slots[slotId];
-      if (!slot) {
-        ctx.ui.notify("Usage: /scc-slot <slot-1..slot-6>", "warning");
+      const slotId = toSlotId(args ?? "");
+      if (!slotId) {
+        ctx.ui.notify("Usage: /scc-slot <1..6>", "warning");
         return;
       }
+
+      const slot = registry.slots[slotId];
 
       const run = slot.activeRun ?? slot.lastRun;
       const details = [
@@ -324,18 +324,18 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("scc-assign", {
-    description: "Assign agent to Slot: /scc-assign <slot-id> <assignment>",
+    description: "Assign agent to Slot: /scc-assign <1..6> <assignment>",
     handler: async (args, ctx) => {
       await launchController.assignSlot(ctx, args ?? "");
     },
   });
 
   pi.registerCommand("scc-assign-pick", {
-    description: "Pick Assignment interactively: /scc-assign-pick <slot-id>",
+    description: "Pick Assignment interactively: /scc-assign-pick <1..6>",
     handler: async (args, ctx) => {
       const slotId = toSlotId(args ?? "");
       if (!slotId) {
-        ctx.ui.notify("Usage: /scc-assign-pick <slot-1..slot-6>", "warning");
+        ctx.ui.notify("Usage: /scc-assign-pick <1..6>", "warning");
         return;
       }
 
@@ -352,11 +352,11 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("scc-substitute", {
-    description: "Resolve UNRESOLVED Slot: /scc-substitute <slot-id>",
+    description: "Resolve UNRESOLVED Slot: /scc-substitute <1..6>",
     handler: async (args, ctx) => {
       const slotId = toSlotId(args ?? "");
       if (!slotId) {
-        ctx.ui.notify("Usage: /scc-substitute <slot-1..slot-6>", "warning");
+        ctx.ui.notify("Usage: /scc-substitute <1..6>", "warning");
         return;
       }
 
@@ -538,7 +538,7 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("scc-launch", {
-    description: "Launch Assignment on Slot: /scc-launch <slot-id> [launch prompt]",
+    description: "Launch Assignment on Slot: /scc-launch <1..6> [launch prompt]",
     handler: async (args, ctx) => {
       await launchController.launchSlot(ctx, args ?? "");
     },

@@ -276,6 +276,18 @@ export function reduceSlotRegistry(state: SlotRegistry, action: SlotRegistryActi
   };
 }
 
+export function normalizeSlotToken(raw: string): SlotId | null {
+  const value = raw.trim().toLowerCase();
+  if (SLOT_IDS.includes(value as SlotId)) return value as SlotId;
+
+  const numeric = Number(value);
+  if (Number.isInteger(numeric) && numeric >= 1 && numeric <= SLOT_IDS.length) {
+    return `slot-${numeric}` as SlotId;
+  }
+
+  return null;
+}
+
 export function getSlotGridPosition(slotId: SlotId): { row: number; col: number } {
   const numeric = Number(slotId.split("-")[1]);
   const index = numeric - 1;
