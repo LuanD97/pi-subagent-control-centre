@@ -6,10 +6,18 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   discoverAgents,
   formatAgentPickerLabel,
+  hasBuiltinAgentPack,
   resolveAssignment,
   sortAgentsForPicker,
   type AgentDefinition,
 } from "./agents";
+import {
+  detectMutatingTools,
+  normalizeModelList,
+  resolveLaunchModel,
+  type AssignmentScope,
+  type ModelPolicyConfig,
+} from "./policies";
 import { SLOT_IDS, type SlotId, type SlotRegistry, type SlotRegistryAction } from "./state";
 
 const INTERRUPT_TIMEOUT_MS = 10_000;
@@ -187,20 +195,38 @@ function validateForkSourceSession(sessionFile: string): { ok: true } | { ok: fa
 
 export class LaunchController {
   private runs = new Map<SlotId, ManagedRun>();
+  private assignmentScope: AssignmentScope = "both";
+  private modelPolicy: ModelPolicyConfig | null = null;
+  private acknowledgedMutatingRiskSlots = new Set<SlotId>();
 
   constructor(
     private readonly getRegistry: GetRegistry,
     private readonly applyAction: ApplyAction,
   ) {}
 
+  setAssignmentScope(scope: AssignmentScope): void {
+    this.assignmentScope = scope;
+  }
+
+  getAssignmentScope(): AssignmentScope {
+    return this.assignmentScope;
+  }
+
+  private discoverAgentsInScope(cwd: string): AgentDefinition[] {
+    return discoverAgents(cwd, { scope: this.assignmentScope, preferProject: true });
+  }
+
   getAvailableAgents(cwd: string): AgentDefinition[] {
-    return sortAgentsForPicker(discoverAgents(cwd));
+    return sortAgentsForPicker(this.discoverAgentsInScope(cwd));
   }
 
   async pickAssignmentForSlot(ctx: ExtensionContext, slotId: SlotId, title = "Select Assignment"): Promise<string | null> {
     const agents = this.getAvailableAgents(ctx.cwd);
     if (agents.length === 0) {
-      ctx.ui.notify("No Assignments found in project/user scope.", "warning");
+      const builtinHint = hasBuiltinAgentPack()
+        ? ""
+        : " Upstream builtin roles unavailable; install pi-subagents to load planner/worker/reviewer/... definitions.";
+      ctx.ui.notify(`No Assignments found in scope: ${this.assignmentScope}.${builtinHint}`, "warning");
       return null;
     }
 
@@ -233,7 +259,7 @@ export class LaunchController {
     const readiness = await this.prepareAssignmentChangeOnBusySlot(ctx, slotId, options);
     if (readiness !== "ok") return readiness;
 
-    const agents = discoverAgents(ctx.cwd);
+    const agents = this.discoverAgentsInScope(ctx.cwd);
     const resolved = resolveAssignment(assignment, agents);
 
     if (!resolved) {
@@ -318,6 +344,75 @@ export class LaunchController {
     }
 
     return "ok";
+  }
+
+  private async ensureModelPolicy(ctx: ExtensionContext): Promise<ModelPolicyConfig | null> {
+    if (this.modelPolicy) return this.modelPolicy;
+
+    const allowlistInput =
+      (await ctx.ui.input(
+        "Allowed models for this session",
+        "Comma-separated model names (required before first Run)",
+        { timeout: 60_000 },
+      )) ?? "";
+
+    const allowlist = normalizeModelList(allowlistInput);
+    if (allowlist.length === 0) {
+      ctx.ui.notify("No model allowlist provided. Runs blocked until configured.", "warning");
+      return null;
+    }
+
+    const fallbackInput =
+      (await ctx.ui.input(
+        "Fallback model for this session",
+        "Must be one model from allowlist",
+        { timeout: 60_000 },
+      )) ?? "";
+
+    const fallbackModel = fallbackInput.trim();
+    if (!fallbackModel) {
+      ctx.ui.notify("No fallback model provided. Runs blocked until configured.", "warning");
+      return null;
+    }
+
+    if (!allowlist.includes(fallbackModel)) {
+      ctx.ui.notify(`Fallback model must exist in allowlist: ${fallbackModel}`, "warning");
+      return null;
+    }
+
+    this.modelPolicy = { allowlist, fallbackModel };
+    ctx.ui.notify(`Model policy set. allowlist:${allowlist.length} fallback:${fallbackModel}`, "info");
+    return this.modelPolicy;
+  }
+
+  private async confirmMutatingRiskIfNeeded(
+    ctx: ExtensionContext,
+    slotId: SlotId,
+    agent: AgentDefinition,
+  ): Promise<boolean> {
+    if (this.acknowledgedMutatingRiskSlots.has(slotId)) return true;
+
+    const mutatingTools = detectMutatingTools(agent.tools);
+    if (mutatingTools.length === 0) return true;
+
+    const approved = await ctx.ui.confirm(
+      "Mutating tool warning",
+      [
+        `Slot: ${slotId}`,
+        `Assignment: ${agent.runtimeName}`,
+        `Mutating-capable tools: ${mutatingTools.join(", ")}`,
+        "This Slot Run may change files/state.",
+        "Proceed?",
+      ].join("\n"),
+    );
+
+    if (!approved) {
+      ctx.ui.notify(`Launch canceled for ${slotId}.`, "info");
+      return false;
+    }
+
+    this.acknowledgedMutatingRiskSlots.add(slotId);
+    return true;
   }
 
   async launchSlot(ctx: ExtensionContext, rawArgs: string): Promise<void> {
@@ -427,7 +522,7 @@ export class LaunchController {
     assignment: string,
     launchPrompt: string,
   ): Promise<void> {
-    const agents = discoverAgents(ctx.cwd);
+    const agents = this.discoverAgentsInScope(ctx.cwd);
     const agent = resolveAssignment(assignment, agents);
 
     if (!agent) {
@@ -439,6 +534,26 @@ export class LaunchController {
       ctx.ui.notify(`Cannot launch. Assignment unresolved: ${assignment}`, "error");
       return;
     }
+
+    const modelPolicy = await this.ensureModelPolicy(ctx);
+    if (!modelPolicy) return;
+
+    const modelResolution = resolveLaunchModel(agent.model, modelPolicy);
+    if (!modelResolution.ok || !modelResolution.chosenModel) {
+      ctx.ui.notify(modelResolution.reason ?? "Model policy unresolved. Launch blocked.", "warning");
+      return;
+    }
+
+    const chosenModel = modelResolution.chosenModel;
+    if (modelResolution.remappedFrom) {
+      ctx.ui.notify(
+        `Model remap for ${slotId}: ${modelResolution.remappedFrom} -> ${chosenModel}`,
+        "warning",
+      );
+    }
+
+    const mutatingRiskApproved = await this.confirmMutatingRiskIfNeeded(ctx, slotId, agent);
+    if (!mutatingRiskApproved) return;
 
     const promptConflict = detectPromptConflict(agent.basePrompt, launchPrompt);
     if (promptConflict) {
@@ -524,6 +639,22 @@ export class LaunchController {
       });
     }
 
+    if (modelResolution.remappedFrom) {
+      this.applyAction(ctx, {
+        type: "run_event_line",
+        slotId,
+        runId,
+        line: `${formatRelativePrefix(startedAt)} [system] model remap ${modelResolution.remappedFrom} -> ${chosenModel}`,
+      });
+    } else {
+      this.applyAction(ctx, {
+        type: "run_event_line",
+        slotId,
+        runId,
+        line: `${formatRelativePrefix(startedAt)} [system] model ${chosenModel}`,
+      });
+    }
+
     const cliArgs = ["--mode", "json", "-p"];
     if (forkSource) {
       cliArgs.push("--fork", forkSource);
@@ -531,7 +662,7 @@ export class LaunchController {
       cliArgs.push("--no-session");
     }
 
-    if (agent.model) cliArgs.push("--model", agent.model);
+    cliArgs.push("--model", chosenModel);
     if (agent.tools && agent.tools.length > 0) cliArgs.push("--tools", agent.tools.join(","));
 
     let tempDir: string | null = null;

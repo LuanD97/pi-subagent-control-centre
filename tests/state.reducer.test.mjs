@@ -11,7 +11,7 @@ test("run lifecycle stores last Run snapshot on finish", () => {
   registry = reduceSlotRegistry(registry, {
     type: "assign_slot",
     slotId: "slot-1",
-    assignment: "myteam.worker",
+    assignment: "worker",
     timestamp: 1100,
   });
 
@@ -65,7 +65,7 @@ test("thinking stream suppressed from tile event line", () => {
   registry = reduceSlotRegistry(registry, {
     type: "assign_slot",
     slotId: "slot-2",
-    assignment: "myteam.reviewer",
+    assignment: "reviewer",
     timestamp: 1100,
   });
 
@@ -96,7 +96,7 @@ test("no-op run_event_line returns same registry reference", () => {
   registry = reduceSlotRegistry(registry, {
     type: "assign_slot",
     slotId: "slot-3",
-    assignment: "myteam.worker",
+    assignment: "worker",
     timestamp: 1100,
   });
 
@@ -132,7 +132,7 @@ test("no-op run_tools returns same registry reference", () => {
   registry = reduceSlotRegistry(registry, {
     type: "assign_slot",
     slotId: "slot-4",
-    assignment: "myteam.worker",
+    assignment: "worker",
     timestamp: 1100,
   });
 

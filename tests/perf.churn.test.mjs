@@ -12,7 +12,7 @@ test("state reducer handles rapid Slot event churn", () => {
     registry = reduceSlotRegistry(registry, {
       type: "assign_slot",
       slotId,
-      assignment: `team.worker-${slotId}`,
+      assignment: `worker-${slotId}`,
       timestamp: 1100,
     });
 

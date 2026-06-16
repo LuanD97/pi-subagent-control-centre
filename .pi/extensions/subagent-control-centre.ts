@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { mapRuntimeEventToAction, parseMockRuntimeEvent } from "./subagent-control-centre/events";
 import { LaunchController } from "./subagent-control-centre/launch";
 import { SlotEventLogger } from "./subagent-control-centre/logging";
+import { parseAssignmentScope, type AssignmentScope } from "./subagent-control-centre/policies";
 import {
   createDefaultSlotRegistry,
   DEFAULT_SLOT_COUNT,
@@ -22,6 +23,7 @@ import {
   presetPickerLabel,
   type TeamPreset,
 } from "./subagent-control-centre/presets";
+import { hasBuiltinAgentPack } from "./subagent-control-centre/agents";
 
 const STATUS_KEY = "subagent-control-centre";
 const WIDGET_KEY = "subagent-grid";
@@ -32,16 +34,20 @@ const INTRO_FRAME_MS = 120;
 function renderDiagnostics(
   ctx: ExtensionContext,
   registry: SlotRegistry,
+  assignmentScope: AssignmentScope,
   bannerAnimation?: BannerAnimationState,
 ): void {
   const counts = summarizeStates(registry);
   const status = [
     `slots:${DEFAULT_SLOT_COUNT}`,
+    `scope:${assignmentScope}`,
+    bannerAnimation?.presetName && bannerAnimation.presetMode ? `preset:${bannerAnimation.presetName}` : null,
+    bannerAnimation?.presetName && bannerAnimation.presetMode ? `mode:${bannerAnimation.presetMode}` : null,
     `running:${counts.running}`,
     `failed:${counts.failed}`,
     `timeouts:${counts.interrupt_timeout}`,
     `unresolved:${counts.unresolved}`,
-  ].join(" ");
+  ].filter(Boolean).join(" ");
 
   ctx.ui.setStatus(STATUS_KEY, status);
   ctx.ui.setWidget(WIDGET_KEY, (_tui, theme) => new SubagentGridWidget(registry, theme, bannerAnimation), {
@@ -140,10 +146,15 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
   let eventLogger: SlotEventLogger | null = null;
   let introTimer: ReturnType<typeof setInterval> | null = null;
   let introFrame = 0;
+  let assignmentScope: AssignmentScope = "both";
+  let activePreset: { name: string; mode: "chain" | "parallel" } | null = null;
   let bannerAnimation: BannerAnimationState = { active: false, frame: 0, progress: 1 };
 
   const renderGrid = (ctx: ExtensionContext): void => {
-    renderDiagnostics(ctx, registry, bannerAnimation);
+    const bannerState = activePreset
+      ? { ...bannerAnimation, presetName: activePreset.name, presetMode: activePreset.mode }
+      : bannerAnimation;
+    renderDiagnostics(ctx, registry, assignmentScope, bannerState);
   };
 
   const stopIntroAnimation = (): void => {
@@ -200,12 +211,32 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     () => registry,
     (ctx, action) => applyAction(ctx, action),
   );
+  launchController.setAssignmentScope(assignmentScope);
 
   pi.on("session_start", async (_event, ctx) => {
     eventLogger = new SlotEventLogger(ctx.cwd);
     eventLogger.logSystem("session_start", { cwd: ctx.cwd });
     startIntroAnimation(ctx);
-    ctx.ui.notify("Subagent Control Centre M1+M2+M3+M4 loaded (state + grid + launch + presets).", "info");
+
+    if (!hasBuiltinAgentPack()) {
+      const wantsInstall = await ctx.ui.confirm(
+        "pi-subagents not found",
+        [
+          "Upstream builtin roles are unavailable in this environment.",
+          "Install pi-subagents to get planner, worker, reviewer, researcher, context-builder, validator, and oracle.",
+          "Want install guidance?",
+        ].join("\n"),
+      );
+
+      if (wantsInstall) {
+        ctx.ui.notify(
+          "Install pi-subagents in your Pi environment, then relaunch this session to load upstream builtin roles.",
+          "warning",
+        );
+      }
+    }
+
+    ctx.ui.notify("Subagent Control Centre loaded (state + grid + launch + presets).", "info");
   });
 
   pi.on("session_shutdown", async () => {
@@ -219,6 +250,32 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       renderGrid(ctx);
       ctx.ui.notify("SCC diagnostics refreshed.", "info");
+    },
+  });
+
+  pi.registerCommand("scc-assignment-scope", {
+    description: "Show active Assignment discovery scope",
+    handler: async (_args, ctx) => {
+      ctx.ui.notify(
+        `Assignment scope: ${assignmentScope} (project precedence when scope=both).`,
+        "info",
+      );
+    },
+  });
+
+  pi.registerCommand("scc-assignment-scope-set", {
+    description: "Set Assignment discovery scope: /scc-assignment-scope-set <project|user|both>",
+    handler: async (args, ctx) => {
+      const scope = parseAssignmentScope(args ?? "");
+      if (!scope) {
+        ctx.ui.notify("Usage: /scc-assignment-scope-set <project|user|both>", "warning");
+        return;
+      }
+
+      assignmentScope = scope;
+      launchController.setAssignmentScope(scope);
+      renderGrid(ctx);
+      ctx.ui.notify(`Assignment scope set: ${scope} (project precedence on collision).`, "info");
     },
   });
 
@@ -260,6 +317,7 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       launchController.dispose();
       registry = createDefaultSlotRegistry();
+      activePreset = null;
       renderGrid(ctx);
       ctx.ui.notify("SCC registry reset.", "info");
     },
@@ -455,6 +513,7 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
       }
     }
 
+    activePreset = { name: preset.name, mode: preset.mode };
     renderGrid(ctx);
 
     const summary = [

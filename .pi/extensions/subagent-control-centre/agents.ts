@@ -1,7 +1,11 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createRequire } from "node:module";
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import type { AssignmentScope } from "./policies";
+
+export type AgentSource = "project" | "user" | "builtin";
 
 export interface AgentDefinition {
   runtimeName: string;
@@ -10,25 +14,51 @@ export interface AgentDefinition {
   model?: string;
   tools?: string[];
   basePrompt: string;
-  source: "project" | "user";
+  source: AgentSource;
   filePath: string;
 }
 
-function listMarkdownFiles(dir: string): string[] {
-  if (!fs.existsSync(dir)) return [];
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-
-  return entries
-    .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md"))
-    .map((entry) => path.join(dir, entry.name));
+export interface AgentDiscoveryOptions {
+  scope?: AssignmentScope;
+  preferProject?: boolean;
 }
 
-function loadAgentFile(filePath: string, source: "project" | "user"): AgentDefinition | null {
+const require = createRequire(import.meta.url);
+
+function listMarkdownFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+
+  const files: string[] = [];
+  const stack = [dir];
+
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      const fullPath = path.join(current, entry.name);
+
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+        continue;
+      }
+
+      if ((entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md")) {
+        files.push(fullPath);
+      }
+    }
+  }
+
+  return files;
+}
+
+function loadAgentFile(filePath: string, source: AgentSource): AgentDefinition | null {
   let content: string;
   try {
     content = fs.readFileSync(filePath, "utf8");
@@ -70,28 +100,75 @@ function nearestProjectAgentsDir(cwd: string): string | null {
   }
 }
 
-export function discoverAgents(cwd: string): AgentDefinition[] {
-  const projectDir = nearestProjectAgentsDir(cwd);
-  const userDirs = [path.join(os.homedir(), ".pi", "agents"), path.join(os.homedir(), ".pi", "agent", "agents")];
+function resolveBuiltinAgentsDir(): string | null {
+  const candidateDirs = [
+    path.join(os.homedir(), ".pi", "agent", "npm", "node_modules", "pi-subagents", "agents"),
+    path.join(os.homedir(), ".pi", "npm", "node_modules", "pi-subagents", "agents"),
+  ];
 
-  const map = new Map<string, AgentDefinition>();
-
-  if (projectDir) {
-    for (const filePath of listMarkdownFiles(projectDir)) {
-      const agent = loadAgentFile(filePath, "project");
-      if (agent) map.set(agent.runtimeName, agent);
-    }
+  try {
+    const packageJson = require.resolve("pi-subagents/package.json");
+    candidateDirs.unshift(path.join(path.dirname(packageJson), "agents"));
+  } catch {
+    // ignore; fall back to known Pi install paths
   }
 
-  for (const dir of userDirs) {
-    for (const filePath of listMarkdownFiles(dir)) {
-      const agent = loadAgentFile(filePath, "user");
-      if (!agent) continue;
+  for (const dir of candidateDirs) {
+    if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) return dir;
+  }
+
+  return null;
+}
+
+function shouldIncludeSource(source: "project" | "user", scope: AssignmentScope): boolean {
+  if (scope === "both") return true;
+  return source === scope;
+}
+
+function collectAgentsForSource(dir: string | null, source: AgentSource): AgentDefinition[] {
+  if (!dir) return [];
+  return listMarkdownFiles(dir)
+    .map((filePath) => loadAgentFile(filePath, source))
+    .filter((agent): agent is AgentDefinition => agent != null);
+}
+
+function mergeByPreference(...groups: AgentDefinition[][]): AgentDefinition[] {
+  const map = new Map<string, AgentDefinition>();
+
+  for (const group of groups) {
+    for (const agent of group) {
       if (!map.has(agent.runtimeName)) map.set(agent.runtimeName, agent);
     }
   }
 
   return Array.from(map.values());
+}
+
+export function hasBuiltinAgentPack(): boolean {
+  return resolveBuiltinAgentsDir() != null;
+}
+
+export function discoverAgents(cwd: string, options?: AgentDiscoveryOptions): AgentDefinition[] {
+  const scope = options?.scope ?? "both";
+  const preferProject = options?.preferProject ?? true;
+
+  const projectDir = nearestProjectAgentsDir(cwd);
+  const userDirs = [path.join(os.homedir(), ".pi", "agents"), path.join(os.homedir(), ".pi", "agent", "agents")];
+  const builtinDir = resolveBuiltinAgentsDir();
+
+  const projectAgents = shouldIncludeSource("project", scope)
+    ? collectAgentsForSource(projectDir, "project")
+    : [];
+
+  const userAgents = shouldIncludeSource("user", scope)
+    ? userDirs.flatMap((dir) => collectAgentsForSource(dir, "user"))
+    : [];
+
+  const builtinAgents = collectAgentsForSource(builtinDir, "builtin");
+
+  return preferProject
+    ? mergeByPreference(projectAgents, userAgents, builtinAgents)
+    : mergeByPreference(userAgents, projectAgents, builtinAgents);
 }
 
 export function resolveAssignment(assignment: string, agents: AgentDefinition[]): AgentDefinition | null {
@@ -105,10 +182,15 @@ export function resolveAssignment(assignment: string, agents: AgentDefinition[])
 }
 
 export function sortAgentsForPicker(agents: AgentDefinition[]): AgentDefinition[] {
+  const rank: Record<AgentSource, number> = {
+    project: 0,
+    user: 1,
+    builtin: 2,
+  };
+
   return [...agents].sort((left, right) => {
     if (left.source !== right.source) {
-      if (left.source === "project") return -1;
-      if (right.source === "project") return 1;
+      return rank[left.source] - rank[right.source];
     }
 
     const byShortName = left.shortName.localeCompare(right.shortName);
