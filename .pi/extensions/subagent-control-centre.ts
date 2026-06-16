@@ -22,7 +22,6 @@ import {
   expectedPresetPaths,
   namesOnlyPreview,
   presetPickerLabel,
-  presetPlanSummary,
   type TeamPreset,
 } from "./subagent-control-centre/presets.ts";
 import { hasBuiltinAgentPack } from "./subagent-control-centre/agents.ts";
@@ -160,25 +159,17 @@ function formatMutatingLabel(agent: { tools?: string[] } | undefined): string {
   return mutatingTools.length > 0 ? `mutating:${mutatingTools.join("+")}` : "read-only";
 }
 
-function buildDeployReviewLines(input: {
+export function buildDeployReviewLines(input: {
   title: string;
   mode: "chain" | "parallel";
   targetBranch: string;
-  objective: string;
   preset?: TeamPreset;
   slotId?: SlotId;
 }): string[] {
-  const lines = [
-    input.title,
-    `mode: ${input.mode}`,
-    `target branch: ${input.targetBranch}`,
-  ];
-
-  if (input.objective) lines.push(`objective: ${input.objective}`);
+  const lines = [input.title, `mode: ${input.mode}`, `target branch: ${input.targetBranch}`];
 
   if (input.preset) {
     lines.push(`preset: ${presetPickerLabel(input.preset)}`);
-    lines.push(`summary: ${presetPlanSummary(input.preset)}`);
     lines.push("slot map:");
     for (const slotId of SLOT_IDS) {
       const role = input.preset.slots[slotId] ?? "(clear)";
@@ -193,7 +184,7 @@ function buildDeployReviewLines(input: {
   return lines;
 }
 
-function buildParallelPlanLines(preset: TeamPreset, agents: Map<string, { tools?: string[] }>): string[] {
+export function buildParallelPlanLines(preset: TeamPreset, agents: Map<string, { tools?: string[] }>): string[] {
   const lines = [`<parallel plan> ${preset.name}`];
 
   for (const slotId of SLOT_IDS) {
@@ -206,7 +197,7 @@ function buildParallelPlanLines(preset: TeamPreset, agents: Map<string, { tools?
   return lines;
 }
 
-function buildChainStepPrompt(input: {
+export function buildChainStepPrompt(input: {
   preset: TeamPreset;
   objective: string;
   targetBranch: string;
@@ -232,7 +223,7 @@ function buildChainStepPrompt(input: {
   ].filter(Boolean).join("\n");
 }
 
-function buildParallelStepPrompt(input: {
+export function buildParallelStepPrompt(input: {
   preset: TeamPreset;
   objective: string;
   targetBranch: string;
@@ -536,6 +527,87 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     ctx.ui.notify(summary, unresolved.length > 0 || substitutesRemaining > 0 ? "warning" : "info");
   };
 
+  const applyPresetPlan = async (
+    ctx: ExtensionContext,
+    preset: TeamPreset,
+    sourceLabel: string,
+  ): Promise<void> => {
+    const unresolved: Array<{ slotId: SlotId; missingAssignment: string }> = [];
+    let assigned = 0;
+    let cleared = 0;
+    let canceled = 0;
+    let interruptTimeout = 0;
+
+    const applyPlan = buildPresetApplyPlan(preset);
+
+    for (const step of applyPlan) {
+      if (step.action === "assign") {
+        const result = await launchController.setSlotAssignment(ctx, step.slotId, step.assignment!, {
+          sourceLabel,
+          silent: true,
+        });
+
+        if (result === "assigned") assigned += 1;
+        else if (result === "unresolved") unresolved.push({ slotId: step.slotId, missingAssignment: step.assignment! });
+        else if (result === "canceled") canceled += 1;
+        else if (result === "interrupt_timeout") interruptTimeout += 1;
+        continue;
+      }
+
+      const result = await launchController.clearSlotAssignment(ctx, step.slotId, {
+        sourceLabel,
+        silent: true,
+      });
+
+      if (result === "cleared") cleared += 1;
+      else if (result === "canceled") canceled += 1;
+      else if (result === "interrupt_timeout") interruptTimeout += 1;
+    }
+
+    let substitutesResolved = 0;
+    let substitutesRemaining = 0;
+
+    for (const item of unresolved) {
+      const selected = await launchController.pickAssignmentForSlot(
+        ctx,
+        item.slotId,
+        `Substitute for ${item.slotId} (${item.missingAssignment})`,
+      );
+
+      if (!selected) {
+        substitutesRemaining += 1;
+        continue;
+      }
+
+      const result = await launchController.setSlotAssignment(ctx, item.slotId, selected, {
+        sourceLabel: "substitute",
+        silent: true,
+      });
+
+      if (result === "assigned") {
+        substitutesResolved += 1;
+      } else {
+        substitutesRemaining += 1;
+      }
+    }
+
+    activePreset = { name: preset.name, mode: preset.mode };
+    renderGrid(ctx);
+
+    const summary = [
+      `Preset applied: ${presetPickerLabel(preset)}`,
+      `assigned:${assigned}`,
+      `cleared:${cleared}`,
+      `unresolved:${unresolved.length}`,
+      `substitutes_resolved:${substitutesResolved}`,
+      `substitutes_remaining:${substitutesRemaining}`,
+      `canceled:${canceled}`,
+      `interrupt_timeout:${interruptTimeout}`,
+    ].join(" ");
+
+    ctx.ui.notify(summary, unresolved.length > 0 || substitutesRemaining > 0 ? "warning" : "info");
+  };
+
   pi.registerCommand("scc-role-pick", {
     description: "Pick Role interactively: /scc-role-pick <1..6>",
     handler: async (args, ctx) => {
@@ -596,7 +668,6 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
           title: "Deploy review",
           mode: parsed.mode,
           targetBranch,
-          objective,
           slotId,
         });
         ctx.ui.setWidget(DEPLOY_REVIEW_WIDGET_KEY, reviewLines, { placement: "belowEditor" });
@@ -641,7 +712,6 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
         title: "Deploy review",
         mode,
         targetBranch,
-        objective,
         preset,
       });
       ctx.ui.setWidget(DEPLOY_REVIEW_WIDGET_KEY, reviewLines, { placement: "belowEditor" });
@@ -659,7 +729,7 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
         return;
       }
 
-      await applyPresetHandler(preset.name, ctx);
+      await applyPresetPlan(ctx, preset, `deploy:${preset.name}`);
       activePreset = { name: preset.name, mode };
       renderGrid(ctx);
 

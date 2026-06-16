@@ -90,3 +90,58 @@ test("extension registers only kept deploy surface", async () => {
     cleanup();
   }
 });
+
+test("deploy review and parallel plan helpers render target details", async () => {
+  const { entry, cleanup } = await loadExtensionModules();
+  try {
+    const reviewLines = entry.buildDeployReviewLines({
+      title: "Deploy review",
+      mode: "parallel",
+      targetBranch: "main",
+      preset: {
+        name: "feature-work",
+        mode: "parallel",
+        slots: {
+          "slot-1": "planner",
+          "slot-2": "worker",
+          "slot-3": "reviewer",
+          "slot-4": "validator",
+          "slot-5": "oracle",
+          "slot-6": "prototyper",
+        },
+        steps: [],
+        waves: [],
+      },
+    });
+
+    assert.match(reviewLines.join("\n"), /mode: parallel/);
+    assert.match(reviewLines.join("\n"), /target branch: main/);
+    assert.match(reviewLines.join("\n"), /slot map:/);
+    assert.doesNotMatch(reviewLines.join("\n"), /objective:/i);
+
+    const planLines = entry.buildParallelPlanLines(
+      {
+        name: "feature-work",
+        mode: "parallel",
+        slots: {
+          "slot-1": "planner",
+          "slot-2": "worker",
+          "slot-3": "reviewer",
+          "slot-4": "validator",
+          "slot-5": "oracle",
+          "slot-6": "prototyper",
+        },
+      },
+      new Map([
+        ["planner", { tools: [] }],
+        ["worker", { tools: ["edit", "bash"] }],
+      ]),
+    );
+
+    assert.match(planLines.join("\n"), /<parallel plan> feature-work/);
+    assert.match(planLines.join("\n"), /slot-1 → planner \[branch: scc\/feature-work\/slot-1\] \[read-only\]/);
+    assert.match(planLines.join("\n"), /slot-2 → worker \[branch: scc\/feature-work\/slot-2\] \[mutating:edit\+bash\]/);
+  } finally {
+    cleanup();
+  }
+});
