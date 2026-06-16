@@ -1,4 +1,4 @@
-import { SLOT_IDS, type SlotId, type SlotLifecycleState, type SlotRegistryAction } from "./state";
+import { SLOT_IDS, type SlotId, type SlotLifecycleState, type SlotRegistryAction } from "./state.ts";
 
 export type SlotRuntimeEvent =
   | { type: "assignment.set"; slotId: SlotId; assignment: string; timestamp?: number }

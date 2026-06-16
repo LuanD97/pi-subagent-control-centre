@@ -2,8 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createRequire } from "node:module";
-import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import type { AssignmentScope } from "./policies";
+import type { AssignmentScope } from "./policies.ts";
 
 export type AgentSource = "project" | "user" | "builtin";
 
@@ -24,6 +23,38 @@ export interface AgentDiscoveryOptions {
 }
 
 const require = createRequire(import.meta.url);
+
+function parseFrontmatter(content: string): { frontmatter: Record<string, string>; body: string } {
+  const trimmed = content.replace(/^\uFEFF/, "");
+  const lines = trimmed.split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") {
+    return { frontmatter: {}, body: trimmed };
+  }
+
+  let index = 1;
+  const frontmatterLines: string[] = [];
+  while (index < lines.length) {
+    const line = lines[index];
+    if (line.trim() === "---") {
+      index += 1;
+      break;
+    }
+    frontmatterLines.push(line);
+    index += 1;
+  }
+
+  const frontmatter: Record<string, string> = {};
+  for (const line of frontmatterLines) {
+    const match = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (!match) continue;
+    frontmatter[match[1]] = match[2].trim();
+  }
+
+  return {
+    frontmatter,
+    body: lines.slice(index).join("\n"),
+  };
+}
 
 function listMarkdownFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];

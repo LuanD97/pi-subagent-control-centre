@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { SlotRegistryAction } from "./state";
+import type { SlotRegistryAction } from "./state.ts";
 
 interface ActionLogRecord {
   ts: string;

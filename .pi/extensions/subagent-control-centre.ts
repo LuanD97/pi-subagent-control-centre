@@ -1,8 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { mapRuntimeEventToAction, parseMockRuntimeEvent } from "./subagent-control-centre/events";
-import { LaunchController } from "./subagent-control-centre/launch";
-import { SlotEventLogger } from "./subagent-control-centre/logging";
-import { parseAssignmentScope, type AssignmentScope } from "./subagent-control-centre/policies";
+import { mapRuntimeEventToAction, parseMockRuntimeEvent } from "./subagent-control-centre/events.ts";
+import { LaunchController, parseDeployArgs } from "./subagent-control-centre/launch.ts";
+import { SlotEventLogger } from "./subagent-control-centre/logging.ts";
+import { detectMutatingTools, type AssignmentScope } from "./subagent-control-centre/policies.ts";
 import {
   createDefaultSlotRegistry,
   DEFAULT_SLOT_COUNT,
@@ -13,8 +13,8 @@ import {
   type SlotId,
   type SlotRegistry,
   type SlotRegistryAction,
-} from "./subagent-control-centre/state";
-import { SubagentGridWidget, type BannerAnimationState } from "./subagent-control-centre/widget";
+} from "./subagent-control-centre/state.ts";
+import { SubagentGridWidget, type BannerAnimationState } from "./subagent-control-centre/widget.ts";
 import {
   buildPresetApplyPlan,
   discoverTeamPresets,
@@ -22,13 +22,16 @@ import {
   expectedPresetPaths,
   namesOnlyPreview,
   presetPickerLabel,
+  presetPlanSummary,
   type TeamPreset,
-} from "./subagent-control-centre/presets";
-import { hasBuiltinAgentPack } from "./subagent-control-centre/agents";
+} from "./subagent-control-centre/presets.ts";
+import { hasBuiltinAgentPack } from "./subagent-control-centre/agents.ts";
 
 const STATUS_KEY = "subagent-control-centre";
 const WIDGET_KEY = "subagent-grid";
 const PRESET_PREVIEW_WIDGET_KEY = "subagent-preset-preview";
+const DEPLOY_REVIEW_WIDGET_KEY = "subagent-deploy-review";
+const PARALLEL_PLAN_WIDGET_KEY = "subagent-parallel-plan";
 const INTRO_DURATION_MS = 1_800;
 const INTRO_FRAME_MS = 120;
 
@@ -139,6 +142,119 @@ async function resolvePresetSelection(
   return null;
 }
 
+function chunkArray<T>(items: T[], size: number): T[][] {
+  if (size <= 0) return [items];
+  const chunks: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+  return chunks;
+}
+
+function branchNameForPreset(presetName: string, slotId: SlotId): string {
+  return `scc/${presetName}/${slotId}`;
+}
+
+function formatMutatingLabel(agent: { tools?: string[] } | undefined): string {
+  const mutatingTools = detectMutatingTools(agent?.tools);
+  return mutatingTools.length > 0 ? `mutating:${mutatingTools.join("+")}` : "read-only";
+}
+
+function buildDeployReviewLines(input: {
+  title: string;
+  mode: "chain" | "parallel";
+  targetBranch: string;
+  objective: string;
+  preset?: TeamPreset;
+  slotId?: SlotId;
+}): string[] {
+  const lines = [
+    input.title,
+    `mode: ${input.mode}`,
+    `target branch: ${input.targetBranch}`,
+  ];
+
+  if (input.objective) lines.push(`objective: ${input.objective}`);
+
+  if (input.preset) {
+    lines.push(`preset: ${presetPickerLabel(input.preset)}`);
+    lines.push(`summary: ${presetPlanSummary(input.preset)}`);
+    lines.push("slot map:");
+    for (const slotId of SLOT_IDS) {
+      const role = input.preset.slots[slotId] ?? "(clear)";
+      lines.push(`  ${slotId} -> ${role}`);
+    }
+  }
+
+  if (input.slotId) {
+    lines.push(`slot: ${input.slotId}`);
+  }
+
+  return lines;
+}
+
+function buildParallelPlanLines(preset: TeamPreset, agents: Map<string, { tools?: string[] }>): string[] {
+  const lines = [`<parallel plan> ${preset.name}`];
+
+  for (const slotId of SLOT_IDS) {
+    const role = preset.slots[slotId] ?? "(clear)";
+    const branch = branchNameForPreset(preset.name, slotId);
+    const mutating = role !== "(clear)" ? formatMutatingLabel(agents.get(role)) : "read-only";
+    lines.push(`${slotId} → ${role} [branch: ${branch}] [${mutating}]`);
+  }
+
+  return lines;
+}
+
+function buildChainStepPrompt(input: {
+  preset: TeamPreset;
+  objective: string;
+  targetBranch: string;
+  stepLabel: string;
+  stepAgent: string;
+  slotId: SlotId;
+  stepNotes?: string;
+  stepInputs?: string[];
+  stepOutputs?: string[];
+}): string {
+  return [
+    `Preset: ${input.preset.name}`,
+    `Mode: chain`,
+    `Target branch: ${input.targetBranch}`,
+    `Objective: ${input.objective || "(none)"}`,
+    `Slot: ${input.slotId}`,
+    `Step: ${input.stepLabel}`,
+    `Role: ${input.stepAgent}`,
+    input.stepNotes ? `Notes: ${input.stepNotes}` : null,
+    input.stepInputs && input.stepInputs.length > 0 ? `Required inputs: ${input.stepInputs.join(", ")}` : null,
+    input.stepOutputs && input.stepOutputs.length > 0 ? `Expected outputs: ${input.stepOutputs.join(", ")}` : null,
+    "Execute step now.",
+  ].filter(Boolean).join("\n");
+}
+
+function buildParallelStepPrompt(input: {
+  preset: TeamPreset;
+  objective: string;
+  targetBranch: string;
+  waveId: string;
+  waveTitle?: string;
+  slotId: SlotId;
+  role: string;
+  notes?: string;
+}): string {
+  return [
+    `Preset: ${input.preset.name}`,
+    `Mode: parallel`,
+    `Target branch: ${input.targetBranch}`,
+    `Objective: ${input.objective || "(none)"}`,
+    `Wave: ${input.waveId}${input.waveTitle ? ` (${input.waveTitle})` : ""}`,
+    `Slot: ${input.slotId}`,
+    `Role: ${input.role}`,
+    input.notes ? `Notes: ${input.notes}` : null,
+    "Execute slot now.",
+  ].filter(Boolean).join("\n");
+}
+
 export default function subagentControlCentre(pi: ExtensionAPI): void {
   let registry = createDefaultSlotRegistry();
 
@@ -235,7 +351,7 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
       }
     }
 
-    ctx.ui.notify("Subagent Control Centre loaded (state + grid + launch + presets).", "info");
+    ctx.ui.notify("Subagent Control Centre loaded (state + grid + deploy + presets).", "info");
   });
 
   pi.on("session_shutdown", async () => {
@@ -249,42 +365,6 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       renderGrid(ctx);
       ctx.ui.notify("SCC diagnostics refreshed.", "info");
-    },
-  });
-
-  pi.registerCommand("scc-assignment-scope", {
-    description: "Show active Assignment discovery scope",
-    handler: async (_args, ctx) => {
-      ctx.ui.notify(
-        `Assignment scope: ${assignmentScope} (project precedence when scope=both).`,
-        "info",
-      );
-    },
-  });
-
-  pi.registerCommand("scc-assignment-scope-set", {
-    description: "Set Assignment discovery scope: /scc-assignment-scope-set <project|user|both>",
-    handler: async (args, ctx) => {
-      const scope = parseAssignmentScope(args ?? "");
-      if (!scope) {
-        ctx.ui.notify("Usage: /scc-assignment-scope-set <project|user|both>", "warning");
-        return;
-      }
-
-      assignmentScope = scope;
-      launchController.setAssignmentScope(scope);
-      renderGrid(ctx);
-      ctx.ui.notify(`Assignment scope set: ${scope} (project precedence on collision).`, "info");
-    },
-  });
-
-  pi.registerCommand("scc-log-path", {
-    description: "Show structured Slot/Run log path",
-    handler: async (_args, ctx) => {
-      if (!eventLogger) {
-        eventLogger = new SlotEventLogger(ctx.cwd);
-      }
-      ctx.ui.notify(`SCC log path: ${eventLogger.filePath}`, "info");
     },
   });
 
@@ -303,78 +383,12 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
       const details = [
         `${slot.slotId}`,
         `state=${slot.state}`,
-        `assignment=${slot.assignment ?? "<none>"}`,
+        `role=${slot.assignment ?? "<none>"}`,
         `run=${run?.runId ?? "-"}`,
         `error=${run?.error ?? "-"}`,
         `event=${run?.lastEventLine ?? "-"}`,
       ].join(" | ");
       ctx.ui.notify(details, "info");
-    },
-  });
-
-  pi.registerCommand("scc-reset", {
-    description: "Reset Slot registry to default 6 empty Slots",
-    handler: async (_args, ctx) => {
-      launchController.dispose();
-      registry = createDefaultSlotRegistry();
-      activePreset = null;
-      renderGrid(ctx);
-      ctx.ui.notify("SCC registry reset.", "info");
-    },
-  });
-
-  pi.registerCommand("scc-assign", {
-    description: "Assign agent to Slot: /scc-assign <1..6> <assignment>",
-    handler: async (args, ctx) => {
-      await launchController.assignSlot(ctx, args ?? "");
-    },
-  });
-
-  pi.registerCommand("scc-assign-pick", {
-    description: "Pick Assignment interactively: /scc-assign-pick <1..6>",
-    handler: async (args, ctx) => {
-      const slotId = toSlotId(args ?? "");
-      if (!slotId) {
-        ctx.ui.notify("Usage: /scc-assign-pick <1..6>", "warning");
-        return;
-      }
-
-      const selected = await launchController.pickAssignmentForSlot(ctx, slotId, "Pick Assignment");
-      if (!selected) {
-        ctx.ui.notify(`No Assignment selected for ${slotId}.`, "info");
-        return;
-      }
-
-      await launchController.setSlotAssignment(ctx, slotId, selected, {
-        sourceLabel: "picker",
-      });
-    },
-  });
-
-  pi.registerCommand("scc-substitute", {
-    description: "Resolve UNRESOLVED Slot: /scc-substitute <1..6>",
-    handler: async (args, ctx) => {
-      const slotId = toSlotId(args ?? "");
-      if (!slotId) {
-        ctx.ui.notify("Usage: /scc-substitute <1..6>", "warning");
-        return;
-      }
-
-      const slot = registry.slots[slotId];
-      if (slot.state !== "unresolved") {
-        ctx.ui.notify(`Slot ${slotId} not UNRESOLVED.`, "info");
-        return;
-      }
-
-      const selected = await launchController.pickAssignmentForSlot(ctx, slotId, "Substitute Assignment");
-      if (!selected) {
-        ctx.ui.notify(`No substitute selected for ${slotId}.`, "info");
-        return;
-      }
-
-      await launchController.setSlotAssignment(ctx, slotId, selected, {
-        sourceLabel: "substitute",
-      });
     },
   });
 
@@ -414,14 +428,6 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
       const header = `${presetPickerLabel(preset)} <- ${preset.storagePath}`;
       ctx.ui.setWidget(PRESET_PREVIEW_WIDGET_KEY, [header, ...lines], { placement: "belowEditor" });
       ctx.ui.notify(`Previewed ${presetPickerLabel(preset)}${expanded ? " (expanded)" : ""}.`, "info");
-    },
-  });
-
-  pi.registerCommand("scc-preset-preview-clear", {
-    description: "Clear preset preview widget",
-    handler: async (_args, ctx) => {
-      ctx.ui.setWidget(PRESET_PREVIEW_WIDGET_KEY, undefined, { placement: "belowEditor" });
-      ctx.ui.notify("Preset preview cleared.", "info");
     },
   });
 
@@ -530,41 +536,194 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
     ctx.ui.notify(summary, unresolved.length > 0 || substitutesRemaining > 0 ? "warning" : "info");
   };
 
-  pi.registerCommand("scc-preset-apply", {
-    description: "Apply Team Preset: /scc-preset-apply [name|name [scope]]",
+  pi.registerCommand("scc-role-pick", {
+    description: "Pick Role interactively: /scc-role-pick <1..6>",
     handler: async (args, ctx) => {
-      await applyPresetHandler(args, ctx);
-    },
-  });
-
-  pi.registerCommand("scc-launch", {
-    description: "Launch Assignment on Slot: /scc-launch <1..6> [launch prompt]",
-    handler: async (args, ctx) => {
-      await launchController.launchSlot(ctx, args ?? "");
-    },
-  });
-
-  pi.registerCommand("scc-event", {
-    description: "Apply mock Slot runtime event JSON to state engine",
-    handler: async (args, ctx) => {
-      const raw = args?.trim();
-      if (!raw) {
-        ctx.ui.notify(
-          "Usage: /scc-event {\"type\":\"run.started\",\"slotId\":\"slot-1\",\"runId\":\"r-1\"}",
-          "warning",
-        );
+      const slotId = toSlotId(args ?? "");
+      if (!slotId) {
+        ctx.ui.notify("Usage: /scc-role-pick <1..6>", "warning");
         return;
       }
 
-      try {
-        const event = parseMockRuntimeEvent(raw);
-        const action = mapRuntimeEventToAction(event);
-        applyAction(ctx, action);
-        ctx.ui.notify(`Applied ${event.type} on ${event.slotId}.`, "info");
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        ctx.ui.notify(`scc-event failed: ${message}`, "error");
+      const selected = await launchController.pickAssignmentForSlot(ctx, slotId, "Pick Role");
+      if (!selected) {
+        ctx.ui.notify(`No Role selected for ${slotId}.`, "info");
+        return;
       }
+
+      await launchController.setSlotAssignment(ctx, slotId, selected, {
+        sourceLabel: "role picker",
+      });
+    },
+  });
+
+  pi.registerCommand("scc-deploy", {
+    description: "Deploy preset or Slot: /scc-deploy <preset|1..6> [prompt] [--mode chain|parallel]",
+    handler: async (args, ctx) => {
+      const parsed = parseDeployArgs(args ?? "");
+      if (!parsed.targetToken) {
+        ctx.ui.notify("Usage: /scc-deploy <preset|1..6> [prompt] [--mode chain|parallel]", "warning");
+        return;
+      }
+
+      const objective = parsed.prompt.trim() || (await ctx.ui.input("Deploy objective", "Describe work to launch", { timeout: 30_000 }))?.trim() || "";
+      if (!objective) {
+        ctx.ui.notify("Deploy canceled. Objective required.", "warning");
+        return;
+      }
+
+      const targetBranch = (await ctx.ui.input("Target branch", "Enter target branch for this deploy", { timeout: 30_000 }))?.trim();
+      if (!targetBranch) {
+        ctx.ui.notify("Deploy canceled. Target branch required.", "warning");
+        return;
+      }
+
+      if (parsed.targetType === "slot") {
+        const slotId = parsed.targetToken as SlotId;
+        const slot = registry.slots[slotId];
+        let role = slot.assignment;
+        if (!role || slot.state === "unresolved") {
+          role = await launchController.pickAssignmentForSlot(ctx, slotId, "Pick Role");
+          if (!role) {
+            ctx.ui.notify(`Deploy canceled for ${slotId}. No Role selected.`, "info");
+            return;
+          }
+          const result = await launchController.setSlotAssignment(ctx, slotId, role, { sourceLabel: "role picker", silent: true });
+          if (result !== "assigned") return;
+        }
+
+        const reviewLines = buildDeployReviewLines({
+          title: "Deploy review",
+          mode: parsed.mode,
+          targetBranch,
+          objective,
+          slotId,
+        });
+        ctx.ui.setWidget(DEPLOY_REVIEW_WIDGET_KEY, reviewLines, { placement: "belowEditor" });
+        const confirm = await ctx.ui.select("Deploy now?", ["Deploy", "Cancel"], { timeout: 30_000 });
+        if (confirm !== "Deploy") {
+          ctx.ui.setWidget(DEPLOY_REVIEW_WIDGET_KEY, undefined, { placement: "belowEditor" });
+          ctx.ui.notify(`Deploy canceled for ${slotId}.`, "info");
+          return;
+        }
+
+        await launchController.launchSlotById(
+          ctx,
+          slotId,
+          [
+            `Target branch: ${targetBranch}`,
+            `Objective: ${objective}`,
+            `Mode: ${parsed.mode}`,
+            `Slot: ${slotId}`,
+          ].join("\n"),
+        );
+        ctx.ui.setWidget(DEPLOY_REVIEW_WIDGET_KEY, undefined, { placement: "belowEditor" });
+        return;
+      }
+
+      const presets = discoverTeamPresets(ctx.cwd);
+      if (presets.length === 0) {
+        ctx.ui.notify(missingPresetsMessage(ctx.cwd), "warning");
+        return;
+      }
+
+      const preset = await resolvePresetSelection(ctx, presets, parsed.targetToken);
+      if (!preset) {
+        ctx.ui.notify(`Preset not found: ${parsed.targetToken}`, "warning");
+        return;
+      }
+
+      const mode = parsed.explicitMode ? parsed.mode : "chain";
+      activePreset = { name: preset.name, mode };
+      renderGrid(ctx);
+
+      const reviewLines = buildDeployReviewLines({
+        title: "Deploy review",
+        mode,
+        targetBranch,
+        objective,
+        preset,
+      });
+      ctx.ui.setWidget(DEPLOY_REVIEW_WIDGET_KEY, reviewLines, { placement: "belowEditor" });
+
+      const agents = new Map(launchController.getAvailableAgents(ctx.cwd).map((agent) => [agent.runtimeName, agent]));
+      if (mode === "parallel") {
+        ctx.ui.setWidget(PARALLEL_PLAN_WIDGET_KEY, buildParallelPlanLines(preset, agents), { placement: "belowEditor" });
+      }
+
+      const confirm = await ctx.ui.select("Deploy now?", ["Deploy", "Cancel"], { timeout: 30_000 });
+      if (confirm !== "Deploy") {
+        ctx.ui.setWidget(DEPLOY_REVIEW_WIDGET_KEY, undefined, { placement: "belowEditor" });
+        ctx.ui.setWidget(PARALLEL_PLAN_WIDGET_KEY, undefined, { placement: "belowEditor" });
+        ctx.ui.notify(`Deploy canceled for ${presetPickerLabel(preset)}.`, "info");
+        return;
+      }
+
+      await applyPresetHandler(preset.name, ctx);
+      activePreset = { name: preset.name, mode };
+      renderGrid(ctx);
+
+      if (mode === "parallel" && preset.waves.length > 0) {
+        const wave = preset.waves[0];
+        for (const step of wave.steps) {
+          await launchController.launchSlotById(
+            ctx,
+            step.slotId,
+            buildParallelStepPrompt({
+              preset,
+              objective,
+              targetBranch,
+              waveId: wave.id,
+              waveTitle: wave.title,
+              slotId: step.slotId,
+              role: step.agent,
+              notes: step.notes,
+            }),
+          );
+        }
+      } else if (preset.steps.length > 0) {
+        const stepCount = Math.min(preset.steps.length, SLOT_IDS.length);
+        for (let index = 0; index < stepCount; index += 1) {
+          const step = preset.steps[index];
+          const slotId = SLOT_IDS[index];
+          if (!slotId) continue;
+          await launchController.launchSlotById(
+            ctx,
+            slotId,
+            buildChainStepPrompt({
+              preset,
+              objective,
+              targetBranch,
+              stepLabel: step.id,
+              stepAgent: step.agent,
+              slotId,
+              stepNotes: step.notes,
+              stepInputs: step.requiredInputs,
+              stepOutputs: step.expectedOutputs
+                ? [step.expectedOutputs.summary, ...step.expectedOutputs.checklist].filter(Boolean)
+                : undefined,
+            }),
+          );
+        }
+      } else {
+        for (const slotId of SLOT_IDS) {
+          const assignment = registry.slots[slotId].assignment;
+          if (!assignment) continue;
+          await launchController.launchSlotById(
+            ctx,
+            slotId,
+            [
+              `Target branch: ${targetBranch}`,
+              `Objective: ${objective}`,
+              `Mode: ${mode}`,
+              `Slot: ${slotId}`,
+            ].join("\n"),
+          );
+        }
+      }
+
+      ctx.ui.setWidget(DEPLOY_REVIEW_WIDGET_KEY, undefined, { placement: "belowEditor" });
+      ctx.ui.setWidget(PARALLEL_PLAN_WIDGET_KEY, undefined, { placement: "belowEditor" });
     },
   });
 }

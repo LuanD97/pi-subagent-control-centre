@@ -10,15 +10,15 @@ import {
   resolveAssignment,
   sortAgentsForPicker,
   type AgentDefinition,
-} from "./agents";
+} from "./agents.ts";
 import {
   detectMutatingTools,
   normalizeModelList,
   resolveLaunchModel,
   type AssignmentScope,
   type ModelPolicyConfig,
-} from "./policies";
-import { normalizeSlotToken, type SlotId, type SlotRegistry, type SlotRegistryAction } from "./state";
+} from "./policies.ts";
+import { normalizeSlotToken, type SlotId, type SlotRegistry, type SlotRegistryAction } from "./state.ts";
 
 const INTERRUPT_TIMEOUT_MS = 10_000;
 
@@ -116,11 +116,120 @@ function detectPromptConflict(basePrompt: string, launchPrompt: string): boolean
   return true;
 }
 
+function tokenizeCommandArgs(rawArgs: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let escape = false;
+
+  for (const char of rawArgs.trim()) {
+    if (escape) {
+      current += char;
+      escape = false;
+      continue;
+    }
+
+    if (char === "\\") {
+      escape = true;
+      continue;
+    }
+
+    if (quote) {
+      if (char === quote) {
+        quote = null;
+      } else {
+        current += char;
+      }
+      continue;
+    }
+
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+
+    if (/\s/u.test(char)) {
+      if (current) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+
+    current += char;
+  }
+
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+export type DeployMode = "chain" | "parallel";
+
+export interface ParsedDeployArgs {
+  mode: DeployMode;
+  targetToken: string | null;
+  targetType: "slot" | "preset" | null;
+  prompt: string;
+  explicitMode: boolean;
+}
+
+export function parseDeployArgs(args: string): ParsedDeployArgs {
+  const tokens = tokenizeCommandArgs(args);
+  let mode: DeployMode = "chain";
+  let explicitMode = false;
+  const filtered: string[] = [];
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+
+    if (token === "--mode") {
+      const next = tokens[index + 1];
+      if (next === "chain" || next === "parallel") {
+        mode = next;
+        explicitMode = true;
+        index += 1;
+        continue;
+      }
+    }
+
+    if (token.startsWith("--mode=")) {
+      const next = token.slice("--mode=".length);
+      if (next === "chain" || next === "parallel") {
+        mode = next;
+        explicitMode = true;
+        continue;
+      }
+    }
+
+    filtered.push(token);
+  }
+
+  if (filtered[0] === "chain" || filtered[0] === "parallel") {
+    mode = filtered[0];
+    explicitMode = true;
+    filtered.shift();
+  }
+
+  const targetToken = filtered.shift() ?? null;
+  if (!targetToken) {
+    return { mode, targetToken: null, targetType: null, prompt: "", explicitMode };
+  }
+
+  const slotId = normalizeSlotToken(targetToken);
+  return {
+    mode,
+    targetToken: slotId ?? targetToken,
+    targetType: slotId ? "slot" : "preset",
+    prompt: filtered.join(" ").trim(),
+    explicitMode,
+  };
+}
+
 function parseLaunchArgs(args: string): { slotId: SlotId | null; prompt: string } {
   const trimmed = args.trim();
   if (!trimmed) return { slotId: null, prompt: "" };
 
-  const [slotToken, ...rest] = trimmed.split(" ");
+  const [slotToken, ...rest] = tokenizeCommandArgs(trimmed);
   const slotId = normalizeSlotToken(slotToken);
   if (!slotId) return { slotId: null, prompt: rest.join(" ").trim() };
 
@@ -196,11 +305,13 @@ export class LaunchController {
   private assignmentScope: AssignmentScope = "both";
   private modelPolicy: ModelPolicyConfig | null = null;
   private acknowledgedMutatingRiskSlots = new Set<SlotId>();
+  private readonly getRegistry: GetRegistry;
+  private readonly applyAction: ApplyAction;
 
-  constructor(
-    private readonly getRegistry: GetRegistry,
-    private readonly applyAction: ApplyAction,
-  ) {}
+  constructor(getRegistry: GetRegistry, applyAction: ApplyAction) {
+    this.getRegistry = getRegistry;
+    this.applyAction = applyAction;
+  }
 
   setAssignmentScope(scope: AssignmentScope): void {
     this.assignmentScope = scope;
@@ -218,13 +329,13 @@ export class LaunchController {
     return sortAgentsForPicker(this.discoverAgentsInScope(cwd));
   }
 
-  async pickAssignmentForSlot(ctx: ExtensionContext, slotId: SlotId, title = "Select Assignment"): Promise<string | null> {
+  async pickAssignmentForSlot(ctx: ExtensionContext, slotId: SlotId, title = "Select Role"): Promise<string | null> {
     const agents = this.getAvailableAgents(ctx.cwd);
     if (agents.length === 0) {
       const builtinHint = hasBuiltinAgentPack()
         ? ""
         : " Upstream builtin roles unavailable; install pi-subagents to load planner/worker/reviewer/... definitions.";
-      ctx.ui.notify(`No Assignments found in scope: ${this.assignmentScope}.${builtinHint}`, "warning");
+      ctx.ui.notify(`No Roles found in scope: ${this.assignmentScope}.${builtinHint}`, "warning");
       return null;
     }
 
@@ -268,7 +379,7 @@ export class LaunchController {
       });
       if (!options?.silent) {
         const source = options?.sourceLabel ? ` (${options.sourceLabel})` : "";
-        ctx.ui.notify(`Assignment unresolved for ${slotId}${source}: ${assignment}`, "warning");
+        ctx.ui.notify(`Role unresolved for ${slotId}${source}: ${assignment}`, "warning");
       }
       return "unresolved";
     }
@@ -302,7 +413,7 @@ export class LaunchController {
 
     if (!options?.silent) {
       const source = options?.sourceLabel ? ` (${options.sourceLabel})` : "";
-      ctx.ui.notify(`Cleared Assignment on ${slotId}${source}`, "info");
+      ctx.ui.notify(`Cleared Role on ${slotId}${source}`, "info");
     }
 
     return "cleared";
@@ -329,14 +440,14 @@ export class LaunchController {
         runId: existingRun.runId,
         line: `${formatRelativePrefix(existingRun.startedAt)} [system] assignment change canceled (Wait)`,
       });
-      if (!options?.silent) ctx.ui.notify(`Assignment unchanged for ${slotId} (Wait).`, "info");
+      if (!options?.silent) ctx.ui.notify(`Role unchanged for ${slotId} (Wait).`, "info");
       return "canceled";
     }
 
     const interrupted = await this.interruptRun(ctx, existingRun);
     if (!interrupted) {
       if (!options?.silent) {
-        ctx.ui.notify(`Interrupt timeout on ${slotId}. Kept old Assignment.`, "warning");
+        ctx.ui.notify(`Interrupt timeout on ${slotId}. Kept old Role.`, "warning");
       }
       return "interrupt_timeout";
     }
@@ -397,7 +508,7 @@ export class LaunchController {
       "Mutating tool warning",
       [
         `Slot: ${slotId}`,
-        `Assignment: ${agent.runtimeName}`,
+        `Role: ${agent.runtimeName}`,
         `Mutating-capable tools: ${mutatingTools.join(", ")}`,
         "This Slot Run may change files/state.",
         "Proceed?",
@@ -420,16 +531,20 @@ export class LaunchController {
       return;
     }
 
+    await this.launchSlotById(ctx, slotId, prompt);
+  }
+
+  async launchSlotById(ctx: ExtensionContext, slotId: SlotId, prompt = ""): Promise<void> {
     const registry = this.getRegistry();
     const slot = registry.slots[slotId];
 
     if (!slot.assignment) {
-      ctx.ui.notify(`Slot ${slotId} has no Assignment. Use /scc-assign first.`, "warning");
+      ctx.ui.notify(`Slot ${slotId} has no Role. Use /scc-role-pick first.`, "warning");
       return;
     }
 
     if (slot.state === "unresolved") {
-      ctx.ui.notify(`Slot ${slotId} is UNRESOLVED. Select substitute Assignment before launch.`, "warning");
+      ctx.ui.notify(`Slot ${slotId} is UNRESOLVED. Select substitute Role before launch.`, "warning");
       return;
     }
 
@@ -529,7 +644,7 @@ export class LaunchController {
         slotId,
         assignment,
       });
-      ctx.ui.notify(`Cannot launch. Assignment unresolved: ${assignment}`, "error");
+      ctx.ui.notify(`Cannot launch. Role unresolved: ${assignment}`, "error");
       return;
     }
 
@@ -559,8 +674,8 @@ export class LaunchController {
         "Prompt override warning",
         [
           `Slot: ${slotId}`,
-          `Assignment: ${agent.runtimeName}`,
-          "Launch prompt appears to override Assignment base prompt.",
+          `Role: ${agent.runtimeName}`,
+          "Launch prompt appears to override Role base prompt.",
           "Orchestrator launch prompt will win for this Run.",
           "Continue?",
         ].join("\n"),
@@ -593,7 +708,7 @@ export class LaunchController {
         "Fork context unavailable",
         [
           `Slot: ${slotId}`,
-          `Assignment: ${agent.runtimeName}`,
+          `Role: ${agent.runtimeName}`,
           forkUnavailableReason ?? "Unknown fork validation failure.",
           "Launch without forked context?",
         ].join("\n"),
@@ -676,9 +791,9 @@ export class LaunchController {
     const composedPrompt = [
       `Run ID: ${runId}`,
       `Slot ID: ${slotId}`,
-      `Assignment: ${agent.runtimeName}`,
+      `Role: ${agent.runtimeName}`,
       `Launch prompt: ${launchPrompt || "(none)"}`,
-      "Execute Assignment task now.",
+      "Execute Role task now.",
     ].join("\n");
 
     cliArgs.push(composedPrompt);

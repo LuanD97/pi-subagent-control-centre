@@ -41,7 +41,7 @@ export async function loadWidgetModules() {
   transpileFile(stateSource, statePath);
   transpileFile(widgetSource, widgetPath, [
     { from: 'from "@earendil-works/pi-tui"', to: 'from "./pi-tui-stub.mjs"' },
-    { from: 'from "./state"', to: 'from "./state.mjs"' },
+    { from: 'from "./state.ts"', to: 'from "./state.mjs"' },
   ]);
 
   const state = await import(pathToFileURL(statePath).href);

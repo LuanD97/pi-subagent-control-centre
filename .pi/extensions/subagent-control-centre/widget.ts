@@ -1,6 +1,13 @@
 import type { Component } from "@earendil-works/pi-tui";
-import { truncateToWidth } from "@earendil-works/pi-tui";
-import { SLOT_IDS, type SlotLifecycleState, type SlotRecord, type SlotRegistry } from "./state";
+import { SLOT_IDS, type SlotLifecycleState, type SlotRecord, type SlotRegistry } from "./state.ts";
+
+function truncateToWidth(input: string, width: number, ellipsis = "…"): string {
+  const text = String(input ?? "");
+  if (width <= 0) return "";
+  if (text.length <= width) return text;
+  if (width <= ellipsis.length) return ellipsis.slice(0, width);
+  return text.slice(0, width - ellipsis.length) + ellipsis;
+}
 
 const GRID_COLS = 3;
 const GRID_ROWS = 2;
@@ -189,11 +196,15 @@ function renderBanner(width: number, theme: ThemeLike, intro?: BannerAnimationSt
 }
 
 export class SubagentGridWidget implements Component {
-  constructor(
-    private readonly registry: SlotRegistry,
-    private readonly theme: ThemeLike,
-    private readonly bannerAnimation?: BannerAnimationState,
-  ) {}
+  private readonly registry: SlotRegistry;
+  private readonly theme: ThemeLike;
+  private readonly bannerAnimation?: BannerAnimationState;
+
+  constructor(registry: SlotRegistry, theme: ThemeLike, bannerAnimation?: BannerAnimationState) {
+    this.registry = registry;
+    this.theme = theme;
+    this.bannerAnimation = bannerAnimation;
+  }
 
   invalidate(): void {
     // stateless render
