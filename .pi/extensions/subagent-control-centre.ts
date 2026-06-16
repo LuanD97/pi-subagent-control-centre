@@ -22,6 +22,7 @@ import {
   expectedPresetPaths,
   namesOnlyPreview,
   presetPickerLabel,
+  type PresetStep,
   type TeamPreset,
 } from "./subagent-control-centre/presets.ts";
 import { hasBuiltinAgentPack } from "./subagent-control-centre/agents.ts";
@@ -148,6 +149,45 @@ function chunkArray<T>(items: T[], size: number): T[][] {
     chunks.push(items.slice(index, index + size));
   }
   return chunks;
+}
+
+export interface ChainLaunchEntry {
+  slotId: SlotId;
+  step: PresetStep;
+  prompt: string;
+}
+
+export function buildChainLaunchBatches(input: {
+  preset: TeamPreset;
+  objective: string;
+  targetBranch: string;
+}): ChainLaunchEntry[][] {
+  return chunkArray(input.preset.steps, SLOT_IDS.length).map((batch) =>
+    batch.map((step, index) => {
+      const slotId = SLOT_IDS[index];
+      if (!slotId) {
+        throw new Error("Chain batch exceeds available Slot IDs.");
+      }
+
+      return {
+        slotId,
+        step,
+        prompt: buildChainStepPrompt({
+          preset: input.preset,
+          objective: input.objective,
+          targetBranch: input.targetBranch,
+          stepLabel: step.id,
+          stepAgent: step.agent,
+          slotId,
+          stepNotes: step.notes,
+          stepInputs: step.requiredInputs,
+          stepOutputs: step.expectedOutputs
+            ? [step.expectedOutputs.summary, ...step.expectedOutputs.checklist].filter(Boolean)
+            : undefined,
+        }),
+      } satisfies ChainLaunchEntry;
+    }),
+  );
 }
 
 function branchNameForPreset(presetName: string, slotId: SlotId): string {
@@ -729,7 +769,10 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
         return;
       }
 
-      await applyPresetPlan(ctx, preset, `deploy:${preset.name}`);
+      if (mode === "parallel") {
+        await applyPresetPlan(ctx, preset, `deploy:${preset.name}`);
+      }
+
       activePreset = { name: preset.name, mode };
       renderGrid(ctx);
 
@@ -752,28 +795,51 @@ export default function subagentControlCentre(pi: ExtensionAPI): void {
           );
         }
       } else if (preset.steps.length > 0) {
-        const stepCount = Math.min(preset.steps.length, SLOT_IDS.length);
-        for (let index = 0; index < stepCount; index += 1) {
-          const step = preset.steps[index];
-          const slotId = SLOT_IDS[index];
-          if (!slotId) continue;
-          await launchController.launchSlotById(
-            ctx,
-            slotId,
-            buildChainStepPrompt({
-              preset,
-              objective,
-              targetBranch,
-              stepLabel: step.id,
-              stepAgent: step.agent,
-              slotId,
-              stepNotes: step.notes,
-              stepInputs: step.requiredInputs,
-              stepOutputs: step.expectedOutputs
-                ? [step.expectedOutputs.summary, ...step.expectedOutputs.checklist].filter(Boolean)
-                : undefined,
-            }),
+        const chainBatches = buildChainLaunchBatches({ preset, objective, targetBranch });
+        for (let pageIndex = 0; pageIndex < chainBatches.length; pageIndex += 1) {
+          const page = chainBatches[pageIndex];
+
+          for (const entry of page) {
+            const result = await launchController.setSlotAssignment(ctx, entry.slotId, entry.step.agent, {
+              sourceLabel: `chain:${preset.name}`,
+              silent: true,
+            });
+            if (result !== "assigned") {
+              ctx.ui.notify(`Chain page skipped for ${entry.slotId}. Role unresolved.`, "warning");
+              continue;
+            }
+          }
+
+          const launchResults = await Promise.all(
+            page.map((entry) =>
+              launchController.launchSlotById(ctx, entry.slotId, entry.prompt, { waitForCompletion: true }),
+            ),
           );
+
+          if (launchResults.length === 0) break;
+
+          if (pageIndex < chainBatches.length - 1) {
+            const nextPageNumber = pageIndex + 2;
+            const decision = await ctx.ui.select(
+              `Continue chain for ${preset.name}?`,
+              ["Continue", "Stop"],
+              { timeout: 30_000 },
+            );
+
+            for (const entry of page) {
+              await launchController.clearSlotAssignment(ctx, entry.slotId, {
+                sourceLabel: `chain:${preset.name} page ${pageIndex + 1} clear`,
+                silent: true,
+              });
+            }
+
+            if (decision !== "Continue") {
+              ctx.ui.notify(`Chain paused after page ${pageIndex + 1}.`, "info");
+              break;
+            }
+
+            ctx.ui.notify(`Chain continuing to page ${nextPageNumber}.`, "info");
+          }
         }
       } else {
         for (const slotId of SLOT_IDS) {

@@ -145,3 +145,37 @@ test("deploy review and parallel plan helpers render target details", async () =
     cleanup();
   }
 });
+
+test("chain launch batches paginate beyond 6 steps", async () => {
+  const { entry, cleanup } = await loadExtensionModules();
+  try {
+    const steps = Array.from({ length: 7 }, (_, index) => ({
+      id: `step-${index + 1}`,
+      agent: `agent-${index + 1}`,
+      requiredInputs: [],
+      notes: index === 6 ? "page 2" : undefined,
+    }));
+
+    const batches = entry.buildChainLaunchBatches({
+      preset: {
+        name: "feature-work",
+        mode: "chain",
+        steps,
+        slots: {},
+        waves: [],
+      },
+      objective: "Fix auth flow",
+      targetBranch: "main",
+    });
+
+    assert.equal(batches.length, 2);
+    assert.equal(batches[0].length, 6);
+    assert.equal(batches[1].length, 1);
+    assert.equal(batches[0][0].slotId, "slot-1");
+    assert.equal(batches[1][0].slotId, "slot-1");
+    assert.match(batches[1][0].prompt, /step-7/);
+    assert.match(batches[1][0].prompt, /Fix auth flow/);
+  } finally {
+    cleanup();
+  }
+});

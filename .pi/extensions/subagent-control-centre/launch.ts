@@ -534,7 +534,12 @@ export class LaunchController {
     await this.launchSlotById(ctx, slotId, prompt);
   }
 
-  async launchSlotById(ctx: ExtensionContext, slotId: SlotId, prompt = ""): Promise<void> {
+  async launchSlotById(
+    ctx: ExtensionContext,
+    slotId: SlotId,
+    prompt = "",
+    options?: { waitForCompletion?: boolean },
+  ): Promise<void> {
     const registry = this.getRegistry();
     const slot = registry.slots[slotId];
 
@@ -584,6 +589,13 @@ export class LaunchController {
     }
 
     await this.startRun(ctx, slotId, slot.assignment, launchPrompt);
+
+    if (options?.waitForCompletion) {
+      const activeRun = this.runs.get(slotId);
+      if (activeRun) {
+        await activeRun.done;
+      }
+    }
   }
 
   dispose(): void {
