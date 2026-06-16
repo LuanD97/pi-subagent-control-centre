@@ -9,7 +9,7 @@ Define shared domain language for Pi TUI extension showing 6-slot subagent contr
 |---|---|
 | Slot | Eligible tile entity with stable identity (`slot-1..n`) rendered in grid. Default visible grid 6 slots (3x2). |
 | Slot ID | Stable identifier like `slot-1`, independent from row/column position. |
-| Assignment | Agent definition bound to slot (example: `planner`, `reviewer`). |
+| Role | Agent definition bound to slot (example: `planner`, `reviewer`). |
 | Run | One execution instance for assigned slot. Has unique run id and lifecycle state. |
 | Run ID | Unique identifier for one run instance, used for status/stream/control calls. |
 | Team Preset | Saved bundle of slot assignments plus execution mode and optional step/wave plan. |
@@ -33,7 +33,7 @@ Define shared domain language for Pi TUI extension showing 6-slot subagent contr
 - Phase 1 grid is effectively fixed to default.
 - Future phases may allow configurable rows/columns while preserving slot model.
 - Slots are "eligible" positions; they exist even with no assignment.
-- User can populate via Team Preset or manual per-slot assignment.
+- User can populate via Team Preset or manual per-slot Role selection.
 - Team Preset may define execution mode: `chain` or `parallel`.
 - Chain Preset uses ordered steps with optional human pause gates.
 - Parallel Preset uses explicit waves with slot + agent pairs.
